@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0a0420">
-<title>FLOWER CRASH — Neon Arcade Slots</title>
+<title>FLOWER CRASH 3D — Low Poly Web Swing</title>
 <style>
 :root{
   --gold1:#fff3a8; --gold2:#ffc21a; --gold3:#b96b00;
@@ -44,6 +44,7 @@ body::before{
 @media (max-width:760px){ #stage{border-radius:0;} }
 
 #game{position:absolute;inset:0;width:100%;height:100%;display:block;}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;background:#1a0b4a;}
 
 /* ---------- HUD ---------- */
 #hud{
@@ -286,6 +287,7 @@ body::before{
 </head>
 <body>
 <div id="stage">
+  <canvas id="gl"></canvas>
   <canvas id="game"></canvas>
 
   <div id="hud">
@@ -383,8 +385,10 @@ function mixHex(a,b,t){
    ============================================================ */
 var cvs = document.getElementById('game');
 var ctx = cvs.getContext('2d');
+var glc = document.getElementById('gl');
 var W = 540, H = 960;
 var DPR = Math.min(window.devicePixelRatio || 1, 2);
+var GLR = Math.min(window.devicePixelRatio || 1, 1.5);
 
 function fitCanvas(){
   var r = cvs.getBoundingClientRect();
@@ -392,6 +396,8 @@ function fitCanvas(){
   cvs.width  = Math.round(r.width  * DPR);
   cvs.height = Math.round(r.height * DPR);
   ctx.setTransform(cvs.width / W, 0, 0, cvs.height / H, 0, 0);
+  if(glc){ glc.width = Math.round(r.width * GLR); glc.height = Math.round(r.height * GLR); }
+  if(typeof gl !== 'undefined' && gl) gl.viewport(0, 0, glc.width, glc.height);
 }
 
 /* ============================================================
@@ -531,6 +537,11 @@ var sfx = {
     noiseBurst(0.9, 0.10, 3000);
   },
   tick: function(){ tone(880, 0.045, {type:'square', vol:0.05}); },
+  web: function(){
+    noiseBurst(0.16, 0.15, 2600);
+    tone(1250, 0.15, {type:'sawtooth', vol:0.07, slide:330});
+    tone(540, 0.2, {type:'triangle', vol:0.06, slide:180, delay:0.035});
+  },
   party: function(){
     var sc = [0, 4, 7, 12, 7, 12, 16];
     for(var i=0;i<sc.length;i++) tone(392*Math.pow(2,sc[i]/12), 0.17, {type:'square', vol:0.075, delay:i*0.085});
@@ -556,6 +567,8 @@ var feverSpawn = 0;
 var runId = 0;
 var danceMode = false;
 var noteTimer = 0;
+var feverMode = 0;
+var webFx = { active:false, ax:270, ay:208, t:0, fade:0 };
 var hero = { x:270, y:GROUND, sx:1, sy:1, rot:0, state:'idle', runPhase:0, danceT:0, danceSeed:0 };
 var blocks = [];
 var disp = { bal:1000, mult:0 };
@@ -771,7 +784,7 @@ function updatePips(){
    HUD
    ============================================================ */
 function refreshHUD(){
-  spinSub.textContent = 'JUMP · BET ' + bet;
+  spinSub.textContent = 'WEB SWING · BET ' + bet;
   winTxt.textContent = fmt(bet * totalMult) + ' CR';
   cashSub.textContent = fmt(bet * totalMult) + ' CR';
 }
@@ -806,6 +819,7 @@ function newRound(){
   hero.sx = 1;
   hero.sy = 1;
   hero.danceT = 0;
+  webFx.active = false;
   if(danceMode){ startDance(); }
   else { hero.state = 'idle'; }
   updatePips();
@@ -815,6 +829,7 @@ function newRound(){
 
 function runTo(x, dur){
   hero.state = 'run';
+  webFx.active = false;
   var sx = hero.x;
   return tw(dur, function(e){
     hero.x = sx + (x - sx) * e;
@@ -826,12 +841,17 @@ function jumpTo(i){
   var b = blocks[i];
   var bx = b.x, sx = hero.x;
   hero.state = 'jump';
-  sfx.jump();
-  return tw(0.26, function(e, p){
+  var dir = (bx >= sx) ? 1 : -1;
+  webFx.active = true;
+  webFx.ax = clamp(bx + dir * 44, 30, W - 30);
+  webFx.ay = 206;
+  webFx.t = 0;
+  sfx.web();
+  return tw(0.30, function(e, p){
     hero.x = sx + (bx - sx) * e;
     hero.y = GROUND - JUMP_H * Math.sin(p * Math.PI / 2);
   }, easeOutQuad).then(function(){
-    if(cashReq){ cashReq = false; return 'cash'; }
+    if(cashReq){ cashReq = false; webFx.active = false; return 'cash'; }
     return impact(i);
   }).then(function(res){
     if(res === 'ok' || res === 'cash'){
@@ -842,10 +862,12 @@ function jumpTo(i){
         hero.y = GROUND;
         hero.state = 'idle';
         hero.sx = 1.14; hero.sy = 0.86;
+        webFx.active = false;
         sfx.land();
         return res;
       });
     }
+    webFx.active = false;
     return res;
   });
 }
@@ -1026,6 +1048,10 @@ function fever(){
   feverTimer = 4.2;
   feverSpawn = 0;
   hero.state = 'fever';
+  webFx.active = true;
+  webFx.ax = 270;
+  webFx.ay = 14;
+  webFx.t = 0;
   canCash = false;
   cashBtn.classList.remove('show');
 
@@ -1037,8 +1063,10 @@ function fever(){
   return wait(4300).then(function(){
     feverActive = false;
     fx.feverTarget = 0;
+    webFx.active = false;
     hero.state = 'idle';
     hero.y = GROUND;
+    hero.x = 270;
     if(feverMult > 0){
       addText(270, 470, 'FEVER +×' + feverMult.toFixed(0), '#ff8ae0', 44, {vy:-40, life:1.6});
       refreshHUD();
@@ -1081,9 +1109,13 @@ function update(dt, t){
   hero.sx = lerp(hero.sx, 1, Math.min(1, dt*11));
   hero.sy = lerp(hero.sy, 1, Math.min(1, dt*11));
   if(hero.state === 'run') hero.runPhase += dt * 17;
+  webFx.t += dt;
+  webFx.fade = lerp(webFx.fade, webFx.active ? 1 : 0, Math.min(1, dt*20));
+  feverMode = lerp(feverMode, (feverActive || fx.fever > 0.05) ? 1 : 0, Math.min(1, dt*3));
   if(hero.state === 'fever'){
-    hero.y = GROUND - Math.abs(Math.sin(t*6.4)) * 210;
-    hero.x = lerp(hero.x, 270, Math.min(1, dt*3));
+    var ang = Math.sin(t*3.0) * 0.52;
+    hero.x = 270 + Math.sin(ang) * 400;
+    hero.y = 14 + Math.cos(ang) * 400;
   }
   if(hero.state === 'dance'){
     hero.danceT += dt;
@@ -1211,22 +1243,12 @@ function update(dt, t){
 }
 
 /* ============================================================
-   DRAW HELPERS
+   OVERLAY 2D (тексты, баннер, вспышки) + WEBGL LOW-POLY ENGINE
    ============================================================ */
-function rr(x,y,w,h,r){
-  r = Math.min(r, w/2, h/2);
-  ctx.beginPath();
-  ctx.moveTo(x+r,y);
-  ctx.lineTo(x+w-r,y);
-  ctx.quadraticCurveTo(x+w,y,x+w,y+r);
-  ctx.lineTo(x+w,y+h-r);
-  ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
-  ctx.lineTo(x+r,y+h);
-  ctx.quadraticCurveTo(x,y+h,x,y+h-r);
-  ctx.lineTo(x,y+r);
-  ctx.quadraticCurveTo(x,y,x+r,y);
-  ctx.closePath();
-}
+var DEG = Math.PI / 180;
+var S = 80; // пикселей на мировую единицу при z = 0
+function wx(px){ return (px - 270) / S; }
+function wy(py){ return (700 - py) / S; }
 
 function txt(str, x, y, size, fill, stroke, weight){
   ctx.font = (weight||900) + ' ' + size + 'px "Trebuchet MS","Segoe UI",sans-serif';
@@ -1242,622 +1264,7 @@ function txt(str, x, y, size, fill, stroke, weight){
   ctx.fillText(str, x, y);
 }
 
-/* ============================================================
-   BACKGROUND
-   ============================================================ */
-var clouds = [];
-for(var ci=0; ci<5; ci++){
-  clouds.push({ x:rnd(0,W), y:rnd(50,240), s:rnd(0.6,1.35), v:rnd(6,16) });
-}
-var ambientFlowers = [];
-for(var fi=0; fi<34; fi++){
-  ambientFlowers.push({
-    x:rnd(-10,W+10), y:rnd(GROUND-150, GROUND-10),
-    r:rnd(3.5,8), hue:pick([320,190,50,280,140,20]), ph:rnd(0,TAU)
-  });
-}
-
-function drawSky(t){
-  var f = fx.fever;
-  var g = ctx.createLinearGradient(0,0,0,GROUND);
-  g.addColorStop(0,   mixHex('#0ad6c4', '#4b06c9', f));
-  g.addColorStop(0.42,mixHex('#2ee9d3', '#9a18ff', f));
-  g.addColorStop(0.78,mixHex('#8cf6e2', '#d934ff', f));
-  g.addColorStop(1,   mixHex('#d9fff4', '#ff8ce6', f));
-  ctx.fillStyle = g;
-  ctx.fillRect(-50,-50,W+100,GROUND+52);
-
-  // sun / glow
-  var sx = 425, sy = 118;
-  var glow = ctx.createRadialGradient(sx,sy,6,sx,sy,150);
-  var c1 = f > 0.5 ? 'rgba(255,140,240,' : 'rgba(255,250,190,';
-  glow.addColorStop(0, c1 + (0.95) + ')');
-  glow.addColorStop(0.35, c1 + (0.35) + ')');
-  glow.addColorStop(1, c1 + '0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath(); ctx.arc(sx,sy,150,0,TAU); ctx.fill();
-
-  ctx.fillStyle = f > 0.5 ? '#ffd6ff' : '#fffbe0';
-  ctx.beginPath(); ctx.arc(sx, sy, 44 + Math.sin(t*1.4)*2, 0, TAU); ctx.fill();
-
-  // clouds
-  for(var i=0;i<clouds.length;i++){
-    var cl = clouds[i];
-    cl.x += cl.v * 0.016;
-    if(cl.x > W + 120) cl.x = -140;
-    drawCloud(cl.x, cl.y, cl.s, f);
-  }
-}
-
-function drawCloud(x,y,s,f){
-  ctx.save();
-  ctx.translate(x,y);
-  ctx.scale(s,s);
-  ctx.globalAlpha = 0.92;
-  ctx.fillStyle = f > 0.5 ? 'rgba(255,210,255,.85)' : 'rgba(255,255,255,.94)';
-  ctx.beginPath();
-  ctx.arc(0,0,26,0,TAU);
-  ctx.arc(30,6,20,0,TAU);
-  ctx.arc(-30,8,18,0,TAU);
-  ctx.arc(10,-16,20,0,TAU);
-  ctx.rect(-34,4,70,22);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawHills(t){
-  var f = fx.fever;
-  // far
-  ctx.fillStyle = mixHex('#17c98a','#5b1fa8',f);
-  ctx.beginPath();
-  ctx.moveTo(-60, GROUND);
-  ctx.quadraticCurveTo(90, GROUND-330, 265, GROUND-70);
-  ctx.quadraticCurveTo(380, GROUND-280, 600, GROUND);
-  ctx.closePath();
-  ctx.fill();
-
-  // mid
-  ctx.fillStyle = mixHex('#1fdd95','#7a2bd6',f);
-  ctx.beginPath();
-  ctx.moveTo(-60, GROUND);
-  ctx.quadraticCurveTo(150, GROUND-235, 340, GROUND-30);
-  ctx.quadraticCurveTo(460, GROUND-255, 600, GROUND);
-  ctx.closePath();
-  ctx.fill();
-
-  // soft light on the hill crest
-  ctx.strokeStyle = 'rgba(190,255,235,.18)';
-  ctx.lineWidth = 8;
-  ctx.beginPath();
-  ctx.moveTo(-60, GROUND);
-  ctx.quadraticCurveTo(150, GROUND-235, 340, GROUND-30);
-  ctx.quadraticCurveTo(460, GROUND-255, 600, GROUND);
-  ctx.stroke();
-
-  // hill flowers
-  for(var i=0;i<ambientFlowers.length;i++){
-    var fl = ambientFlowers[i];
-    var pulse = 0.75 + Math.sin(t*2 + fl.ph)*0.25;
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = 'hsl(' + fl.hue + ',100%,65%)';
-    ctx.beginPath();
-    ctx.arc(fl.x, fl.y, fl.r*pulse, 0, TAU);
-    ctx.fill();
-    ctx.globalAlpha = 0.55;
-    ctx.fillStyle = 'hsl(' + fl.hue + ',100%,85%)';
-    ctx.beginPath();
-    ctx.arc(fl.x, fl.y, fl.r*pulse*0.42, 0, TAU);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-}
-
-function drawPipe(x, h, w){
-  var y = GROUND - h;
-  var g = ctx.createLinearGradient(x,0,x+w,0);
-  g.addColorStop(0,'#0b7a3a');
-  g.addColorStop(0.18,'#3ff07a');
-  g.addColorStop(0.45,'#1fbf55');
-  g.addColorStop(0.8,'#0d8a3f');
-  g.addColorStop(1,'#065c2a');
-  ctx.fillStyle = g;
-  ctx.fillRect(x+8, y+26, w-16, h-26);
-  rr(x, y, w, 30, 6);
-  ctx.fillStyle = g;
-  ctx.fill();
-  // rim highlight
-  ctx.fillStyle = 'rgba(255,255,255,.35)';
-  ctx.fillRect(x+10, y+6, 10, h-16);
-  ctx.fillStyle = 'rgba(0,0,0,.22)';
-  ctx.fillRect(x+w-20, y+6, 8, h-16);
-  ctx.strokeStyle = 'rgba(4,40,20,.5)';
-  ctx.lineWidth = 3;
-  rr(x, y, w, 30, 6);
-  ctx.stroke();
-}
-
-function drawGround(){
-  // grass top
-  var g = ctx.createLinearGradient(0,GROUND-16,0,GROUND+26);
-  g.addColorStop(0,'#7dff9b');
-  g.addColorStop(0.35,'#2fe06a');
-  g.addColorStop(1,'#12a04a');
-  ctx.fillStyle = g;
-  ctx.fillRect(-50, GROUND-8, W+100, 40);
-
-  // dirt
-  var d = ctx.createLinearGradient(0,GROUND+26,0,H);
-  d.addColorStop(0,'#7a4a22');
-  d.addColorStop(1,'#3d2110');
-  ctx.fillStyle = d;
-  ctx.fillRect(-50, GROUND+30, W+100, H-GROUND);
-
-  // bricks pattern
-  ctx.strokeStyle = 'rgba(0,0,0,.16)';
-  ctx.lineWidth = 2;
-  for(var row=0; row<5; row++){
-    var yy = GROUND + 46 + row*34;
-    if(yy > H) break;
-    ctx.beginPath(); ctx.moveTo(-50,yy); ctx.lineTo(W+50,yy); ctx.stroke();
-    for(var col=0; col<9; col++){
-      var xx = (col*68 + (row%2?34:0)) - 40;
-      ctx.beginPath(); ctx.moveTo(xx,yy); ctx.lineTo(xx,yy+34); ctx.stroke();
-    }
-  }
-
-  // grass tufts
-  for(var i=0;i<26;i++){
-    var gx = (i*31 + 7) % (W+40) - 20;
-    var gh = 10 + ((i*7)%9);
-    ctx.fillStyle = i%3===0 ? '#a6ffb8' : '#3ff07a';
-    ctx.beginPath();
-    ctx.moveTo(gx, GROUND-4);
-    ctx.lineTo(gx+5, GROUND-4-gh);
-    ctx.lineTo(gx+10, GROUND-4);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-
-/* ============================================================
-   BLOCKS DRAW
-   ============================================================ */
-function drawBlocks(t){
-  for(var i=0;i<blocks.length;i++) drawBlock(blocks[i], t);
-}
-
-function drawBlock(b, t){
-  var x = b.x - BS/2;
-  var y = BLOCK_TOP - b.bump*16 + blockGroove(b.i, t);
-  var scale = 1 + b.pop*0.16;
-  ctx.save();
-  ctx.translate(b.x, y + BS/2);
-  ctx.scale(scale, scale);
-  ctx.translate(-b.x, -(y + BS/2));
-
-  if(!b.revealed){
-    if(b.face === 'brick') drawBrickFace(x, y, t);
-    else drawGoldFace(x, y, t, b);
-  } else {
-    if(b.kind === 'thorn') drawThornFace(x, y, t);
-    else drawUsedFace(x, y);
-  }
-  ctx.restore();
-}
-
-function drawBrickFace(x, y, t){
-  var g = ctx.createLinearGradient(x, y, x, y+BS);
-  g.addColorStop(0,'#ff9a4d');
-  g.addColorStop(0.45,'#e2681f');
-  g.addColorStop(1,'#a83a08');
-  rr(x, y, BS, BS, 9);
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,220,180,.55)';
-  ctx.lineWidth = 3;
-  rr(x+3, y+3, BS-6, BS-6, 7);
-  ctx.stroke();
-
-  ctx.save();
-  rr(x, y, BS, BS, 9);
-  ctx.clip();
-  ctx.strokeStyle = 'rgba(80,24,0,.55)';
-  ctx.lineWidth = 5;
-  var rows = 4, rh = BS/rows;
-  for(var r=1;r<rows;r++){
-    ctx.beginPath();
-    ctx.moveTo(x, y+r*rh);
-    ctx.lineTo(x+BS, y+r*rh);
-    ctx.stroke();
-  }
-  for(var r2=0;r2<rows;r2++){
-    var off = (r2%2) ? 0 : BS/2;
-    for(var c=0;c<3;c++){
-      var vx = x + off + c*BS/2;
-      if(vx > x && vx < x+BS){
-        ctx.beginPath();
-        ctx.moveTo(vx, y+r2*rh);
-        ctx.lineTo(vx, y+(r2+1)*rh);
-        ctx.stroke();
-      }
-    }
-  }
-  ctx.restore();
-
-  ctx.fillStyle = 'rgba(255,255,255,.28)';
-  ctx.fillRect(x+8, y+7, BS-16, 6);
-}
-
-function drawGoldFace(x, y, t, b){
-  var pulse = 0.5 + Math.sin(t*3 + b.i)*0.5;
-  ctx.save();
-  ctx.shadowColor = 'rgba(255,190,40,' + (0.55 + pulse*0.4) + ')';
-  ctx.shadowBlur = 18 + pulse*16;
-  var g = ctx.createLinearGradient(x, y, x+BS, y+BS);
-  g.addColorStop(0,'#fff9cf');
-  g.addColorStop(0.3,'#ffd93f');
-  g.addColorStop(0.58,'#ffb400');
-  g.addColorStop(1,'#b06a00');
-  rr(x, y, BS, BS, 10);
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.restore();
-
-  ctx.strokeStyle = 'rgba(255,252,200,.9)';
-  ctx.lineWidth = 3;
-  rr(x+4, y+4, BS-8, BS-8, 8);
-  ctx.stroke();
-
-  // rivets
-  var rv = [ [x+11,y+11], [x+BS-11,y+11], [x+11,y+BS-11], [x+BS-11,y+BS-11] ];
-  for(var i=0;i<rv.length;i++){
-    ctx.fillStyle = '#8a5200';
-    ctx.beginPath(); ctx.arc(rv[i][0], rv[i][1], 4.4, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#fff2b0';
-    ctx.beginPath(); ctx.arc(rv[i][0]-1.2, rv[i][1]-1.2, 2.1, 0, TAU); ctx.fill();
-  }
-
-  // question mark
-  ctx.save();
-  ctx.font = '900 46px "Trebuchet MS",sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(120,60,0,.55)';
-  ctx.fillText('?', x+BS/2+2, y+BS/2+4);
-  ctx.fillStyle = '#fffbe6';
-  ctx.fillText('?', x+BS/2, y+BS/2+2);
-  ctx.fillStyle = 'rgba(255,255,255,.85)';
-  ctx.font = '900 44px "Trebuchet MS",sans-serif';
-  ctx.fillText('?', x+BS/2-1, y+BS/2);
-  ctx.restore();
-
-  // rainbow shimmer for the hidden mega block
-  if(b.kind === 'rainbow'){
-    ctx.save();
-    rr(x, y, BS, BS, 10);
-    ctx.clip();
-    var hg = ctx.createLinearGradient(x, y+BS, x+BS, y);
-    for(var s=0;s<=6;s++){
-      hg.addColorStop(s/6, 'hsla(' + ((t*70 + s*40) % 360) + ',100%,65%,0.20)');
-    }
-    ctx.fillStyle = hg;
-    ctx.fillRect(x, y, BS, BS);
-    ctx.restore();
-  }
-}
-
-function drawUsedFace(x, y){
-  var g = ctx.createLinearGradient(x, y, x, y+BS);
-  g.addColorStop(0,'#a07c56');
-  g.addColorStop(0.5,'#6d4a2a');
-  g.addColorStop(1,'#3d2715');
-  rr(x, y, BS, BS, 9);
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,225,180,.28)';
-  ctx.lineWidth = 3;
-  rr(x+3, y+3, BS-6, BS-6, 7);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(0,0,0,.30)';
-  ctx.lineWidth = 3;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x+18, y+20); ctx.lineTo(x+31, y+33); ctx.lineTo(x+25, y+46);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(x+BS-20, y+BS-22); ctx.lineTo(x+BS-34, y+BS-34);
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(0,0,0,.20)';
-  ctx.fillRect(x+14, y+14, BS-28, 5);
-}
-
-function drawThornFace(x, y, t){
-  ctx.save();
-  ctx.shadowColor = 'rgba(255,40,90,.85)';
-  ctx.shadowBlur = 22;
-  var g = ctx.createLinearGradient(x, y, x, y+BS);
-  g.addColorStop(0,'#5c1636');
-  g.addColorStop(1,'#22060f');
-  rr(x, y, BS, BS, 10);
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.restore();
-
-  // spikes
-  ctx.fillStyle = '#ff3b5c';
-  for(var i=0;i<6;i++){
-    var sx = x + 9 + i*(BS-18)/5;
-    ctx.beginPath();
-    ctx.moveTo(sx-7, y+6);
-    ctx.lineTo(sx, y-16 - Math.sin(t*6+i)*3);
-    ctx.lineTo(sx+7, y+6);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // eyes
-  ctx.fillStyle = '#ffd0dc';
-  ctx.beginPath(); ctx.arc(x+28, y+40, 9, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.arc(x+50, y+40, 9, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#2a0010';
-  ctx.beginPath(); ctx.arc(x+30, y+42, 4.5, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.arc(x+52, y+42, 4.5, 0, TAU); ctx.fill();
-
-  // angry mouth
-  ctx.strokeStyle = '#ffd0dc';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(x+28, y+62);
-  ctx.lineTo(x+39, y+56);
-  ctx.lineTo(x+50, y+62);
-  ctx.stroke();
-}
-
-/* ============================================================
-   FLOWERS
-   ============================================================ */
-function drawFlowerAt(x, y, scale, hue, t, rainbow){
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-
-  // stem
-  ctx.strokeStyle = '#22a94f';
-  ctx.lineWidth = 6;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(0, 26);
-  ctx.quadraticCurveTo(3, 10, 0, 0);
-  ctx.stroke();
-
-  // leaves
-  ctx.fillStyle = '#37e06a';
-  ctx.beginPath();
-  ctx.ellipse(-12, 16, 11, 6, -0.5, 0, TAU);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(12, 20, 10, 5.5, 0.5, 0, TAU);
-  ctx.fill();
-
-  // petals
-  var petalsN = 7;
-  for(var i=0;i<petalsN;i++){
-    var a = (i/petalsN)*TAU + Math.sin(t*2)*0.15;
-    var px = Math.cos(a)*17;
-    var py = Math.sin(a)*17;
-    ctx.fillStyle = rainbow
-      ? 'hsl(' + ((i*360/petalsN + t*90) % 360) + ',100%,63%)'
-      : 'hsl(' + hue + ',100%,' + (52 + (i%2)*12) + '%)';
-    ctx.beginPath();
-    ctx.ellipse(px, py, 12, 9, a, 0, TAU);
-    ctx.fill();
-  }
-
-  // center
-  var cg = ctx.createRadialGradient(-3,-3,2,0,0,13);
-  cg.addColorStop(0, rainbow ? '#ffffff' : '#fff6b0');
-  cg.addColorStop(1, rainbow ? '#ffd0ff' : '#ffb300');
-  ctx.fillStyle = cg;
-  ctx.beginPath(); ctx.arc(0,0,12,0,TAU); ctx.fill();
-
-  // eyes
-  ctx.fillStyle = '#2a1200';
-  ctx.beginPath(); ctx.arc(-4,-2,2.4,0,TAU); ctx.fill();
-  ctx.beginPath(); ctx.arc(4,-2,2.4,0,TAU); ctx.fill();
-
-  ctx.restore();
-}
-
-/* ============================================================
-   MEME DANCE (идея из вирусного ролика: быстрые meme-движения)
-   ============================================================ */
-var DEG = Math.PI / 180;
-var DANCE_STEP = 0.9;          // длительность одного движения (4 бита музыки)
-var DANCE_MOVES = 6;
-
-function startDance(){
-  hero.state = 'dance';
-  hero.danceT = 0;
-  hero.danceSeed = rndInt(0, DANCE_MOVES - 1) * DANCE_STEP;
-  hero.rot = 0;
-}
-
-function dancePose(time){
-  var u = time / DANCE_STEP;
-  var idx = Math.floor(u) % DANCE_MOVES;
-  if(idx < 0) idx += DANCE_MOVES;
-  var ph = u - Math.floor(u);
-  var w = ph * Math.PI * 2;
-  var s = Math.sin(w), s2 = Math.sin(w*2), s4 = Math.sin(w*4);
-  var P = { armL:12, armR:12, legL:0, legR:0, liftL:0, liftR:0, y:0, hip:0, tilt:0, spin:0, idx:idx };
-  switch(idx){
-    case 0: // FLOSS — руки и бёдра в противофазе
-      P.armL = 22 + s*78;
-      P.armR = 22 - s*78;
-      P.hip = -s*9;
-      P.tilt = s*0.10;
-      P.legL = 10 + s*10;
-      P.legR = 10 - s*10;
-      P.y = -Math.abs(s2)*3;
-      break;
-    case 1: // RUNNING MAN — зажигательный бег на месте
-      P.liftL = Math.max(0, s2)*16;
-      P.liftR = Math.max(0, -s2)*16;
-      P.legL = 8 + Math.max(0, s2)*16;
-      P.legR = 8 + Math.max(0, -s2)*16;
-      P.armL = 55 + s2*55;
-      P.armR = 55 - s2*55;
-      P.y = -Math.abs(s2)*6;
-      P.tilt = s2*0.05;
-      break;
-    case 2: // DISCO POINT — резкие точки вверх-вправо / вверх-влево
-      if(s2 >= 0){ P.armR = 162; P.armL = 34; P.tilt = 0.09; P.hip = 6; }
-      else { P.armL = 162; P.armR = 34; P.tilt = -0.09; P.hip = -6; }
-      P.y = -Math.abs(s4)*7;
-      P.liftL = Math.max(0, -s2)*5;
-      P.liftR = Math.max(0, s2)*5;
-      break;
-    case 3: // SPIN — оборот вокруг своей оси (2D-флип)
-      P.turn = Math.cos(w);
-      P.armL = 80; P.armR = 80;
-      P.y = -Math.abs(s2)*9;
-      P.legL = 10; P.legR = 10;
-      break;
-    case 4: // RAISE THE ROOF — качаем руками над головой
-      var up = Math.abs(s2);
-      P.armL = 55 + up*125;
-      P.armR = 55 + up*125;
-      P.y = -up*10;
-      P.liftL = up*7; P.liftR = up*7;
-      P.tilt = s*0.05;
-      break;
-    case 5: // HIP SWAY + WAVE — волна руками и бёдрами
-      P.armL = 92 + s*52;
-      P.armR = 92 - s*52;
-      P.hip = s*10;
-      P.tilt = s*0.13;
-      P.legL = 10 + s*10;
-      P.legR = 10 - s*10;
-      P.y = -Math.abs(Math.cos(w))*5;
-      break;
-  }
-  return P;
-}
-
-function blockGroove(i, t){
-  return (hero.state === 'dance' && hero.y >= GROUND - 2) ? Math.sin(t*14 + i*0.9)*3.5 : 0;
-}
-
-/* ============================================================
-   HERO
-   ============================================================ */
-function drawHero(t){
-  var running = hero.state === 'run';
-  var inAir = hero.y < GROUND - 2;
-  var dancing = hero.state === 'dance';
-  var pose = dancing ? dancePose(hero.danceT + hero.danceSeed) : null;
-  var bob = running ? -Math.abs(Math.sin(hero.runPhase))*3 : ((inAir || dancing) ? 0 : Math.sin(t*3)*1.6);
-
-  // shadow
-  var hFrac = clamp((GROUND - hero.y) / JUMP_H, 0, 1);
-  ctx.save();
-  ctx.globalAlpha = 0.30 * (1 - hFrac*0.75);
-  ctx.fillStyle = '#06301a';
-  ctx.beginPath();
-  ctx.ellipse(hero.x, GROUND + 8, 36*(1-hFrac*0.45), 10*(1-hFrac*0.45), 0, 0, TAU);
-  ctx.fill();
-  ctx.restore();
-
-  ctx.save();
-  ctx.translate(hero.x + (pose ? pose.hip : 0), hero.y + bob + (pose ? pose.y : 0));
-  ctx.rotate(hero.rot);
-  ctx.scale(hero.sx * (pose && pose.turn !== undefined ? pose.turn : 1), hero.sy);
-  if(pose && pose.tilt) ctx.rotate(pose.tilt);
-
-  function px(x,y,w,h,c){ ctx.fillStyle = c; ctx.fillRect(x,y,w,h); }
-
-  var swing = running ? Math.sin(hero.runPhase) : 0;
-  var liftL = running ? Math.max(0, swing)*9 : 0;
-  var liftR = running ? Math.max(0, -swing)*9 : 0;
-  if(pose){ liftL = pose.liftL; liftR = pose.liftR; }
-
-  // legs (overalls + shoes)
-  function drawLeg(side, rot, lift){
-    ctx.save();
-    ctx.translate(side*9, -30 - lift);
-    ctx.rotate(rot);
-    px(-6.5, 0, 13, 20, '#2b57c9');
-    px(-8.5, 19, 17, 11, '#5a2c12');
-    px(-8.5, 19, 17, 3, '#7a3d1a');
-    ctx.restore();
-  }
-  drawLeg(-1, pose ? pose.legL*DEG : 0, liftL);
-  drawLeg( 1, pose ? -pose.legR*DEG : 0, liftR);
-
-  // torso / overalls
-  px(-19, -54, 38, 24, '#2b57c9');
-  px(-19, -54, 38, 5, '#1c3f9c');
-
-  // shirt sides
-  px(-21, -56, 8, 16, '#e8352b');
-  px(13,  -56, 8, 16, '#e8352b');
-
-  // arms
-  function drawArm(side, deg){
-    ctx.save();
-    ctx.translate(side*20, -51);
-    ctx.rotate(-side * deg * DEG);
-    px(-4.5, 0, 9, 15, '#e8352b');
-    px(-4.5, 15, 9, 9, '#ffcda0');
-    ctx.restore();
-  }
-  drawArm(-1, pose ? pose.armL : 12);
-  drawArm( 1, pose ? pose.armR : 12);
-
-  // overall straps
-  px(-11, -56, 6, 10, '#2b57c9');
-  px(6,   -56, 6, 10, '#2b57c9');
-  // buttons
-  px(-12, -45, 5, 5, '#ffd23f');
-  px(8,   -45, 5, 5, '#ffd23f');
-
-  // head
-  px(-17, -76, 34, 24, '#ffcda0');
-  // ear
-  px(-20, -66, 5, 8, '#f0b98c');
-  // nose
-  px(16, -64, 7, 7, '#ffb894');
-
-  // hair / sideburn
-  px(-17, -72, 6, 10, '#3b2a1e');
-
-  // eye
-  px(6, -70, 5, 6, '#221a12');
-  px(7, -69, 2, 2, '#ffffff');
-
-  // mustache
-  px(-4, -60, 22, 7, '#3b2a1e');
-  px(-8, -58, 8, 5, '#3b2a1e');
-
-  // cap
-  px(-19, -88, 38, 13, '#e8352b');
-  px(-19, -88, 38, 4, '#ff5a4a');
-  // brim
-  px(4, -77, 24, 7, '#c4231b');
-  px(4, -77, 24, 2, '#ff6a5a');
-  // emblem
-  ctx.fillStyle = '#fff6d0';
-  ctx.beginPath(); ctx.arc(-2, -81, 5.5, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#e8352b';
-  ctx.font = '900 8px "Trebuchet MS",sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('F', -2, -80);
-
-  ctx.restore();
-}
-
-function drawNotes(){
+function drawNotes2D(){
   for(var i=0;i<notes.length;i++){
     var nt = notes[i];
     var a = clamp(nt.life / (nt.max*0.6), 0, 1);
@@ -1877,73 +1284,7 @@ function drawNotes(){
   }
 }
 
-/* ============================================================
-   PARTICLES DRAW
-   ============================================================ */
-function drawCoinShape(x, y, r, rot, color, glow){
-  ctx.save();
-  ctx.translate(x, y);
-  var sx = Math.abs(Math.cos(rot));
-  sx = Math.max(0.18, sx);
-  ctx.scale(sx, 1);
-  if(glow){
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 18;
-  }
-  var g = ctx.createLinearGradient(-r,-r,r,r);
-  g.addColorStop(0,'#fffbe0');
-  g.addColorStop(0.35, color);
-  g.addColorStop(1,'#a86400');
-  ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,.7)';
-  ctx.lineWidth = Math.max(1.5, r*0.14);
-  ctx.beginPath(); ctx.arc(0,0,r*0.98,0,TAU); ctx.stroke();
-  ctx.restore();
-}
-
-function drawParticles(){
-  // petals
-  for(var i=0;i<petals.length;i++){
-    var pe = petals[i];
-    ctx.save();
-    ctx.translate(pe.x, pe.y);
-    ctx.rotate(pe.rot);
-    ctx.globalAlpha = 0.7;
-    ctx.fillStyle = 'hsl(' + pe.hue + ',100%,70%)';
-    ctx.beginPath();
-    ctx.ellipse(0,0,pe.r,pe.r*0.62,0,0,TAU);
-    ctx.fill();
-    ctx.restore();
-  }
-  ctx.globalAlpha = 1;
-
-  // coins
-  for(var c=0;c<coins.length;c++){
-    var co = coins[c];
-    var col = co.color || '#ffd23f';
-    var fade = co.kind === 'burst' ? clamp(co.life/0.45,0,1) : 1;
-    ctx.globalAlpha = fade;
-    drawCoinShape(co.x, co.y, co.size/2, co.rot, col, co.kind === 'rain');
-    ctx.globalAlpha = 1;
-    if(co.kind === 'rain' && co.mult >= 5){
-      txt('×' + co.mult, co.x, co.y + 1, co.size*0.75, '#fff', 'rgba(40,0,60,.85)');
-    }
-  }
-
-  // sparks
-  for(var s=0;s<sparks.length;s++){
-    var sp = sparks[s];
-    var a = clamp(sp.life/sp.max, 0, 1);
-    ctx.globalAlpha = a;
-    ctx.fillStyle = sp.color;
-    ctx.beginPath();
-    ctx.arc(sp.x, sp.y, sp.size*a, 0, TAU);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-
-  // floating texts
+function drawTexts2D(){
   for(var ti=0;ti<texts.length;ti++){
     var tx = texts[ti];
     var al = clamp(tx.life / (tx.max*0.55), 0, 1);
@@ -1955,40 +1296,9 @@ function drawParticles(){
     txt(tx.text, 0, 0, tx.size, tx.color, 'rgba(30,0,40,.85)');
     ctx.restore();
   }
-  ctx.globalAlpha = 1;
 }
 
-/* ============================================================
-   FEVER OVERLAY / BANNER / VIGNETTE
-   ============================================================ */
-function drawFeverOverlay(t){
-  if(fx.fever < 0.03) return;
-  var a = fx.fever;
-  ctx.save();
-  ctx.globalAlpha = a * 0.35;
-  var g = ctx.createLinearGradient(0,0,W,H);
-  for(var i=0;i<=6;i++){
-    g.addColorStop(i/6, 'hsla(' + ((t*60 + i*60) % 360) + ',100%,60%,0.6)');
-  }
-  ctx.fillStyle = g;
-  ctx.fillRect(0,0,W,H);
-  ctx.restore();
-
-  // rainbow arc
-  ctx.save();
-  ctx.globalAlpha = a * 0.5;
-  var hues = ['#ff3ea5','#ff9d3a','#ffe93a','#3dffa8','#3ecbff','#b46bff'];
-  for(var k=0;k<hues.length;k++){
-    ctx.strokeStyle = hues[k];
-    ctx.lineWidth = 11;
-    ctx.beginPath();
-    ctx.arc(270, 760, 226 - k*12, Math.PI*1.04, Math.PI*1.96);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawBanner(){
+function drawBanner2D(){
   if(!fx.banner) return;
   var b = fx.banner;
   var p = clamp(b.t / 0.35, 0, 1);
@@ -2009,64 +1319,1277 @@ function drawBanner(){
   ctx.restore();
 }
 
-function drawFlash(){
+function drawFlash2D(){
   if(fx.flashA <= 0.01) return;
   ctx.save();
-  ctx.globalAlpha = clamp(fx.flashA, 0, 1);
+  ctx.globalAlpha = clamp(fx.flashA, 0, 1) * 0.85;
   ctx.fillStyle = fx.flashColor;
   ctx.fillRect(0,0,W,H);
   ctx.restore();
 }
 
-function drawVignette(){
-  var g = ctx.createRadialGradient(W/2, H*0.45, H*0.25, W/2, H*0.5, H*0.78);
+function drawVignette2D(){
+  var g = ctx.createRadialGradient(W/2, H*0.45, H*0.25, W/2, H*0.5, H*0.8);
   g.addColorStop(0,'rgba(0,0,0,0)');
-  g.addColorStop(1,'rgba(6,0,20,.55)');
+  g.addColorStop(1,'rgba(6,0,20,.52)');
   ctx.fillStyle = g;
   ctx.fillRect(0,0,W,H);
 }
 
+function drawFeverArc2D(t){
+  if(fx.fever < 0.03) return;
+  var a = fx.fever;
+  ctx.save();
+  ctx.globalAlpha = a * 0.42;
+  var hues = ['#ff3ea5','#ff9d3a','#ffe93a','#3dffa8','#3ecbff','#b46bff'];
+  for(var k=0;k<hues.length;k++){
+    ctx.strokeStyle = hues[k];
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.arc(270, 770, 232 - k*12, Math.PI*1.04, Math.PI*1.96);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // hologram scanlines
+  ctx.save();
+  ctx.globalAlpha = 0.06 + 0.05*a;
+  ctx.fillStyle = '#ffffff';
+  for(var y=0; y<H; y+=6) ctx.fillRect(0, y, W, 1.5);
+  ctx.restore();
+}
+
 /* ============================================================
-   RENDER
+   WEBGL CORE
+   ============================================================ */
+var gl = null;
+try {
+  gl = glc.getContext('webgl', {antialias:true, alpha:false, powerPreference:'high-performance'})
+    || glc.getContext('experimental-webgl');
+} catch(e){ gl = null; }
+var WEBGL_OK = !!gl;
+
+function shaderSrc(type, src){
+  var s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s));
+  return s;
+}
+function makeProg(vs, fs, attribs, uniforms){
+  var p = gl.createProgram();
+  gl.attachShader(p, shaderSrc(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, shaderSrc(gl.FRAGMENT_SHADER, fs));
+  var o = { p:p, a:{}, u:{} };
+  for(var i=0;i<attribs.length;i++){ gl.bindAttribLocation(p, i, attribs[i]); o.a[attribs[i]] = i; }
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p));
+  for(var j=0;j<uniforms.length;j++) o.u[uniforms[j]] = gl.getUniformLocation(p, uniforms[j]);
+  return o;
+}
+
+/* ---------- матрицы ---------- */
+function m4(){ return new Float32Array(16); }
+function m4ident(o){
+  o[0]=1;o[1]=0;o[2]=0;o[3]=0;
+  o[4]=0;o[5]=1;o[6]=0;o[7]=0;
+  o[8]=0;o[9]=0;o[10]=1;o[11]=0;
+  o[12]=0;o[13]=0;o[14]=0;o[15]=1;
+  return o;
+}
+function m4mul(a, b, o){
+  var a00=a[0],a01=a[1],a02=a[2],a03=a[3], a10=a[4],a11=a[5],a12=a[6],a13=a[7],
+      a20=a[8],a21=a[9],a22=a[10],a23=a[11], a30=a[12],a31=a[13],a32=a[14],a33=a[15];
+  for(var c=0;c<4;c++){
+    var b0=b[c*4], b1=b[c*4+1], b2=b[c*4+2], b3=b[c*4+3];
+    o[c*4]   = a00*b0 + a10*b1 + a20*b2 + a30*b3;
+    o[c*4+1] = a01*b0 + a11*b1 + a21*b2 + a31*b3;
+    o[c*4+2] = a02*b0 + a12*b1 + a22*b2 + a32*b3;
+    o[c*4+3] = a03*b0 + a13*b1 + a23*b2 + a33*b3;
+  }
+  return o;
+}
+function m4persp(fovy, aspect, near, far, o){
+  var f = 1/Math.tan(fovy/2), nf = 1/(near-far);
+  o[0]=f/aspect; o[1]=0; o[2]=0; o[3]=0;
+  o[4]=0; o[5]=f; o[6]=0; o[7]=0;
+  o[8]=0; o[9]=0; o[10]=(far+near)*nf; o[11]=-1;
+  o[12]=0; o[13]=0; o[14]=2*far*near*nf; o[15]=0;
+  return o;
+}
+function m4lookAt(ex,ey,ez, cx,cy,cz, ux,uy,uz, o){
+  var zx=ex-cx, zy=ey-cy, zz=ez-cz;
+  var l=1/Math.sqrt(zx*zx+zy*zy+zz*zz); zx*=l; zy*=l; zz*=l;
+  var xx=uy*zz-uz*zy, xy=uz*zx-ux*zz, xz=ux*zy-uy*zx;
+  l=1/Math.sqrt(xx*xx+xy*xy+xz*xz); xx*=l; xy*=l; xz*=l;
+  var yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
+  o[0]=xx; o[1]=yx; o[2]=zx; o[3]=0;
+  o[4]=xy; o[5]=yy; o[6]=zy; o[7]=0;
+  o[8]=xz; o[9]=yz; o[10]=zz; o[11]=0;
+  o[12]=-(xx*ex+xy*ey+xz*ez); o[13]=-(yx*ex+yy*ey+yz*ez); o[14]=-(zx*ex+zy*ey+zz*ez); o[15]=1;
+  return o;
+}
+
+/* ---------- стек трансформаций ---------- */
+var MST = [];
+for(var _mi=0; _mi<128; _mi++) MST.push(m4());
+var mdepth = 0;
+var _L = m4();
+function mPush(x,y,z, rx,ry,rz, sx,sy,sz){
+  x=x||0; y=y||0; z=z||0; rx=rx||0; ry=ry||0; rz=rz||0;
+  sx = (sx===undefined)?1:sx; sy = (sy===undefined)?1:sy; sz = (sz===undefined)?1:sz;
+  var cx=Math.cos(rx), sxx=Math.sin(rx), cy=Math.cos(ry), syy=Math.sin(ry), cz=Math.cos(rz), szz=Math.sin(rz);
+  var r00=cz*cy, r01=cz*syy*sxx - szz*cx, r02=cz*syy*cx + szz*sxx;
+  var r10=szz*cy, r11=szz*syy*sxx + cz*cx, r12=szz*syy*cx - cz*sxx;
+  var r20=-syy, r21=cy*sxx, r22=cy*cx;
+  var L=_L;
+  L[0]=r00*sx; L[1]=r10*sx; L[2]=r20*sx; L[3]=0;
+  L[4]=r01*sy; L[5]=r11*sy; L[6]=r21*sy; L[7]=0;
+  L[8]=r02*sz; L[9]=r12*sz; L[10]=r22*sz; L[11]=0;
+  L[12]=x; L[13]=y; L[14]=z; L[15]=1;
+  mdepth++;
+  if(mdepth >= MST.length) MST.push(m4());
+  m4mul(MST[mdepth-1], L, MST[mdepth]);
+}
+function mPop(){ mdepth--; }
+function xfPoint(x, y, z){
+  var m = MST[mdepth];
+  return [m[0]*x + m[4]*y + m[8]*z + m[12], m[1]*x + m[5]*y + m[9]*z + m[13], m[2]*x + m[6]*y + m[10]*z + m[14]];
+}
+
+/* ---------- шейдеры ---------- */
+var LIT_VS =
+'attribute vec3 aPos;\n' +
+'attribute vec3 aNormal;\n' +
+'uniform mat4 uModel;\n' +
+'uniform mat4 uVP;\n' +
+'varying vec3 vN;\n' +
+'varying vec3 vW;\n' +
+'void main(){\n' +
+'  vec4 w = uModel * vec4(aPos, 1.0);\n' +
+'  vW = w.xyz;\n' +
+'  vN = (uModel * vec4(aNormal, 0.0)).xyz;\n' +
+'  gl_Position = uVP * w;\n' +
+'}';
+
+var LIT_FS =
+'precision mediump float;\n' +
+'varying vec3 vN;\n' +
+'varying vec3 vW;\n' +
+'uniform vec3 uColor;\n' +
+'uniform vec3 uCam;\n' +
+'uniform vec3 uSun;\n' +
+'uniform vec3 uSkyCol;\n' +
+'uniform vec3 uGndCol;\n' +
+'uniform vec3 uFogCol;\n' +
+'uniform vec2 uFog;\n' +
+'uniform float uEm;\n' +
+'uniform float uSpec;\n' +
+'void main(){\n' +
+'  vec3 N = normalize(vN);\n' +
+'  vec3 V = normalize(uCam - vW);\n' +
+'  float d = max(dot(N, uSun), 0.0);\n' +
+'  float hemi = N.y * 0.5 + 0.5;\n' +
+'  vec3 amb = mix(uGndCol, uSkyCol, hemi);\n' +
+'  vec3 lit = uColor * (amb + vec3(1.0, 0.93, 0.82) * d * 1.05);\n' +
+'  vec3 H = normalize(uSun + V);\n' +
+'  lit += vec3(1.0, 0.97, 0.9) * pow(max(dot(N, H), 0.0), 24.0) * uSpec;\n' +
+'  lit = mix(lit, uColor * 1.22 + vec3(0.04), clamp(uEm, 0.0, 1.0));\n' +
+'  float dist = length(uCam - vW);\n' +
+'  float f = smoothstep(uFog.x, uFog.y, dist);\n' +
+'  lit = mix(lit, uFogCol, f);\n' +
+'  gl_FragColor = vec4(lit, 1.0);\n' +
+'}';
+
+var FX_VS =
+'attribute vec3 aPos;\n' +
+'attribute vec4 aCol;\n' +
+'uniform mat4 uVP;\n' +
+'varying vec4 vC;\n' +
+'void main(){\n' +
+'  vC = aCol;\n' +
+'  gl_Position = uVP * vec4(aPos, 1.0);\n' +
+'}';
+var FX_FS =
+'precision mediump float;\n' +
+'varying vec4 vC;\n' +
+'void main(){ gl_FragColor = vC; }';
+
+var SKY_VS =
+'attribute vec2 aPos;\n' +
+'varying vec2 vUv;\n' +
+'void main(){\n' +
+'  vUv = aPos * 0.5 + 0.5;\n' +
+'  gl_Position = vec4(aPos, 0.0, 1.0);\n' +
+'}';
+var SKY_FS =
+'precision mediump float;\n' +
+'varying vec2 vUv;\n' +
+'uniform vec3 uH;\n' +
+'uniform vec3 uP;\n' +
+'uniform vec3 uV;\n' +
+'uniform vec3 uT;\n' +
+'uniform float uTime;\n' +
+'uniform float uStars;\n' +
+'uniform float uGlow;\n' +
+'uniform vec2 uSunUV;\n' +
+'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }\n' +
+'void main(){\n' +
+'  float t = clamp((vUv.y - 0.5) * 2.0, 0.0, 1.0);\n' +
+'  vec3 c = mix(uH, uP, smoothstep(0.0, 0.18, t));\n' +
+'  c = mix(c, uV, smoothstep(0.14, 0.45, t));\n' +
+'  c = mix(c, uT, smoothstep(0.42, 0.95, t));\n' +
+'  vec2 d = vUv - uSunUV;\n' +
+'  c += vec3(1.0, 0.62, 0.42) * uGlow * exp(-dot(d, d) * 26.0);\n' +
+'  vec2 sc = vec2(vUv.x * 30.0, vUv.y * 54.0);\n' +
+'  vec2 id = floor(sc);\n' +
+'  vec2 f = fract(sc) - 0.5;\n' +
+'  float rnd = hash(id);\n' +
+'  vec2 off = vec2(hash(id + 3.1), hash(id + 7.7)) - 0.5;\n' +
+'  float sd = length(f - off * 0.6);\n' +
+'  float tw = 0.55 + 0.45 * sin(uTime * 2.2 + rnd * 40.0);\n' +
+'  float star = smoothstep(0.11, 0.0, sd) * step(0.82, rnd) * tw;\n' +
+'  c += vec3(1.0, 0.93, 1.0) * star * uStars * smoothstep(0.22, 0.5, t);\n' +
+'  gl_FragColor = vec4(c, 1.0);\n' +
+'}';
+
+/* ---------- построение мешей ---------- */
+function geoBox(){
+  var h = 0.5, t = [];
+  function quad(a,b,c,d){
+    t.push(a[0],a[1],a[2], b[0],b[1],b[2], c[0],c[1],c[2], a[0],a[1],a[2], c[0],c[1],c[2], d[0],d[1],d[2]);
+  }
+  quad([-h,-h,h],[h,-h,h],[h,h,h],[-h,h,h]);
+  quad([h,-h,-h],[-h,-h,-h],[-h,h,-h],[h,h,-h]);
+  quad([h,-h,h],[h,-h,-h],[h,h,-h],[h,h,h]);
+  quad([-h,-h,-h],[-h,-h,h],[-h,h,h],[-h,h,-h]);
+  quad([-h,h,h],[h,h,h],[h,h,-h],[-h,h,-h]);
+  quad([-h,-h,-h],[h,-h,-h],[h,-h,h],[-h,-h,h]);
+  return t;
+}
+function geoCyl(n, rTop, rBot, h){
+  var t = [], half = h/2;
+  for(var i=0;i<n;i++){
+    var a0=i/n*TAU, a1=(i+1)/n*TAU;
+    var c0=Math.cos(a0), s0=Math.sin(a0), c1=Math.cos(a1), s1=Math.sin(a1);
+    var b0=[rBot*c0,-half,rBot*s0], b1=[rBot*c1,-half,rBot*s1];
+    if(rTop > 1e-5){
+      var t0=[rTop*c0,half,rTop*s0], t1=[rTop*c1,half,rTop*s1];
+      t.push(b0[0],b0[1],b0[2], t0[0],t0[1],t0[2], t1[0],t1[1],t1[2],  b0[0],b0[1],b0[2], t1[0],t1[1],t1[2], b1[0],b1[1],b1[2]);
+    } else {
+      t.push(b0[0],b0[1],b0[2], 0,half,0, b1[0],b1[1],b1[2]);
+    }
+    if(rTop > 1e-5) t.push(0,half,0, rTop*c1,half,rTop*s1, rTop*c0,half,rTop*s0);
+    if(rBot > 1e-5) t.push(0,-half,0, rBot*c0,-half,rBot*s0, rBot*c1,-half,rBot*s1);
+  }
+  return t;
+}
+function geoSph(lat, lon){
+  var t = [], R=0.5;
+  function P(phi, th){ return [R*Math.sin(phi)*Math.cos(th), R*Math.cos(phi), R*Math.sin(phi)*Math.sin(th)]; }
+  for(var i=0;i<lat;i++){
+    var p0 = Math.PI*i/lat, p1 = Math.PI*(i+1)/lat;
+    for(var j=0;j<lon;j++){
+      var th0 = TAU*j/lon, th1 = TAU*(j+1)/lon;
+      var a=P(p0,th0), b=P(p0,th1), c=P(p1,th1), d=P(p1,th0);
+      t.push(a[0],a[1],a[2], b[0],b[1],b[2], c[0],c[1],c[2], a[0],a[1],a[2], c[0],c[1],c[2], d[0],d[1],d[2]);
+    }
+  }
+  return t;
+}
+function geoOcta(){
+  var t=[], R=0.5;
+  var V=[[R,0,0],[-R,0,0],[0,R,0],[0,-R,0],[0,0,R],[0,0,-R]];
+  var F=[[0,2,4],[2,1,4],[1,3,4],[3,0,4],[2,0,5],[1,2,5],[3,1,5],[0,3,5]];
+  for(var i=0;i<F.length;i++){
+    var a=V[F[i][0]], b=V[F[i][1]], c=V[F[i][2]];
+    t.push(a[0],a[1],a[2], b[0],b[1],b[2], c[0],c[1],c[2]);
+  }
+  return t;
+}
+function buildGeo(tris){
+  var out = [], nor = [];
+  for(var i=0;i<tris.length;i+=9){
+    var ax=tris[i], ay=tris[i+1], az=tris[i+2];
+    var bx=tris[i+3], by=tris[i+4], bz=tris[i+5];
+    var cx=tris[i+6], cy=tris[i+7], cz=tris[i+8];
+    var ux=bx-ax, uy=by-ay, uz=bz-az;
+    var vx=cx-ax, vy=cy-ay, vz=cz-az;
+    var nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+    var l=Math.sqrt(nx*nx+ny*ny+nz*nz);
+    if(l < 1e-10) continue;
+    nx/=l; ny/=l; nz/=l;
+    var mx=(ax+bx+cx)/3, my=(ay+by+cy)/3, mz=(az+bz+cz)/3;
+    if(nx*mx + ny*my + nz*mz < 0){
+      var tx=bx,ty=by,tz=bz; bx=cx;by=cy;bz=cz; cx=tx;cy=ty;cz=tz;
+      nx=-nx; ny=-ny; nz=-nz;
+    }
+    out.push(ax,ay,az, bx,by,bz, cx,cy,cz);
+    nor.push(nx,ny,nz, nx,ny,nz, nx,ny,nz);
+  }
+  var pb = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, pb);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
+  var nb = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, nb);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nor), gl.STATIC_DRAW);
+  return { pos:pb, nor:nb, count: out.length/3 };
+}
+
+/* ---------- цвета ---------- */
+var _colCache = {};
+function col3(c){
+  if(_colCache[c]) return _colCache[c];
+  var r=255,g=255,b=255;
+  if(c.charAt(0) === '#'){
+    var h = c.slice(1);
+    if(h.length === 3) h = h.charAt(0)+h.charAt(0)+h.charAt(1)+h.charAt(1)+h.charAt(2)+h.charAt(2);
+    r = parseInt(h.substr(0,2),16); g = parseInt(h.substr(2,2),16); b = parseInt(h.substr(4,2),16);
+  } else if(c.indexOf('hsl') === 0){
+    var m = c.match(/[\d.]+/g);
+    var hh = parseFloat(m[0])/360, ss = parseFloat(m[1])/100, ll = parseFloat(m[2])/100;
+    var q = ll < 0.5 ? ll*(1+ss) : ll+ss-ll*ss, p = 2*ll-q;
+    function hue(t){
+      if(t<0) t+=1; if(t>1) t-=1;
+      if(t<1/6) return p+(q-p)*6*t;
+      if(t<1/2) return q;
+      if(t<2/3) return p+(q-p)*(2/3-t)*6;
+      return p;
+    }
+    r = Math.round(hue(hh+1/3)*255); g = Math.round(hue(hh)*255); b = Math.round(hue(hh-1/3)*255);
+  } else if(c.indexOf('rgb') === 0){
+    var m2 = c.match(/[\d.]+/g);
+    r = +m2[0]; g = +m2[1]; b = +m2[2];
+  }
+  var o = [r/255, g/255, b/255];
+  _colCache[c] = o;
+  return o;
+}
+function mixRGB(a, b, t){
+  return [lerp(a[0],b[0],t), lerp(a[1],b[1],t), lerp(a[2],b[2],t)];
+}
+
+/* ---------- FX-буфер (ленты паутины, вспышки) ---------- */
+var FXCAP = 7 * 3 * 2400;
+var fxData = new Float32Array(FXCAP);
+var fxN = 0; // число float-ов
+function fxTri(ax,ay,az, bx,by,bz, cx,cy,cz, col, a){
+  if(fxN + 21 > FXCAP) return;
+  var c = typeof col === 'string' ? col3(col) : col;
+  var d = fxData, n = fxN;
+  d[n]=ax; d[n+1]=ay; d[n+2]=az; d[n+3]=c[0]; d[n+4]=c[1]; d[n+5]=c[2]; d[n+6]=a;
+  d[n+7]=bx; d[n+8]=by; d[n+9]=bz; d[n+10]=c[0]; d[n+11]=c[1]; d[n+12]=c[2]; d[n+13]=a;
+  d[n+14]=cx; d[n+15]=cy; d[n+16]=cz; d[n+17]=c[0]; d[n+18]=c[1]; d[n+19]=c[2]; d[n+20]=a;
+  fxN += 21;
+}
+
+/* ============================================================
+   MEME DANCE (позы для 3D-рига)
+   ============================================================ */
+var DANCE_STEP = 0.9;
+var DANCE_MOVES = 6;
+
+function startDance(){
+  hero.state = 'dance';
+  hero.danceT = 0;
+  hero.danceSeed = rndInt(0, DANCE_MOVES - 1) * DANCE_STEP;
+  hero.rot = 0;
+}
+
+function dancePose(time){
+  var u = time / DANCE_STEP;
+  var idx = Math.floor(u) % DANCE_MOVES;
+  if(idx < 0) idx += DANCE_MOVES;
+  var ph = u - Math.floor(u);
+  var w = ph * Math.PI * 2;
+  var s = Math.sin(w), s2 = Math.sin(w*2), s4 = Math.sin(w*4);
+  var P = { armL:12, armR:12, legL:0, legR:0, liftL:0, liftR:0, y:0, hip:0, tilt:0, spinY:0, idx:idx };
+  switch(idx){
+    case 0: // FLOSS
+      P.armL = 22 + s*78;
+      P.armR = 22 - s*78;
+      P.hip = -s*9;
+      P.tilt = s*0.10;
+      P.legL = 10 + s*10;
+      P.legR = 10 - s*10;
+      P.y = -Math.abs(s2)*3;
+      break;
+    case 1: // RUNNING MAN
+      P.liftL = Math.max(0, s2)*16;
+      P.liftR = Math.max(0, -s2)*16;
+      P.legL = 8 + Math.max(0, s2)*16;
+      P.legR = 8 + Math.max(0, -s2)*16;
+      P.armL = 55 + s2*55;
+      P.armR = 55 - s2*55;
+      P.y = -Math.abs(s2)*6;
+      P.tilt = s2*0.05;
+      break;
+    case 2: // DISCO POINT
+      if(s2 >= 0){ P.armR = 162; P.armL = 34; P.tilt = 0.09; P.hip = 6; }
+      else { P.armL = 162; P.armR = 34; P.tilt = -0.09; P.hip = -6; }
+      P.y = -Math.abs(s4)*7;
+      P.liftL = Math.max(0, -s2)*5;
+      P.liftR = Math.max(0, s2)*5;
+      break;
+    case 3: // SPIN — полный разворот в 3D
+      P.spinY = w;
+      P.armL = 80; P.armR = 80;
+      P.y = -Math.abs(s2)*9;
+      P.legL = 10; P.legR = 10;
+      break;
+    case 4: // RAISE THE ROOF
+      var up = Math.abs(s2);
+      P.armL = 55 + up*125;
+      P.armR = 55 + up*125;
+      P.y = -up*10;
+      P.liftL = up*7; P.liftR = up*7;
+      P.tilt = s*0.05;
+      break;
+    case 5: // HIP SWAY + WAVE
+      P.armL = 92 + s*52;
+      P.armR = 92 - s*52;
+      P.hip = s*10;
+      P.tilt = s*0.13;
+      P.legL = 10 + s*10;
+      P.legR = 10 - s*10;
+      P.y = -Math.abs(Math.cos(w))*5;
+      break;
+  }
+  return P;
+}
+
+function blockGroove(i, t){
+  return (hero.state === 'dance' && hero.y >= GROUND - 2) ? Math.sin(t*14 + i*0.9)*3.5 : 0;
+}
+
+/* ============================================================
+   GL: ИНИЦИАЛИЗАЦИЯ, КАМЕРА, НЕБО, СЦЕНА
+   ============================================================ */
+var MESH = {};
+var GL = {
+  ready:false, L:null, F:null, S:null,
+  vp:m4(), proj:m4(), view:m4(), skyBuf:null, fxBuf:null,
+  lastPos:null, lastNor:null,
+  cam:[0, 2.75, 11.5], sun:[-0.404, 0.693, 0.597],
+  fogCol:[0.82, 0.52, 0.70], ambSky:[0.58, 0.58, 0.85], ambGnd:[0.32, 0.24, 0.34]
+};
+var CAM = { x:0, y:2.75, z:11.5, fov:55 * Math.PI / 180 };
+
+var PAL_N = { H:[1.0,0.70,0.42], P:[1.0,0.44,0.61], V:[0.45,0.24,0.84], T:[0.12,0.05,0.36],
+  fog:[0.82,0.52,0.70], sky:[0.58,0.58,0.85], gnd:[0.32,0.24,0.34], stars:0.55, glow:0.55,
+  sun:[1.0,0.83,0.42], sunHalo:[1.0,0.52,0.36] };
+var PAL_F = { H:[1.0,0.82,0.97], P:[1.0,0.35,0.85], V:[0.54,0.17,1.0], T:[0.16,0.0,0.38],
+  fog:[0.74,0.38,0.92], sky:[0.70,0.52,0.95], gnd:[0.36,0.22,0.42], stars:0.8, glow:0.75,
+  sun:[1.0,0.86,0.70], sunHalo:[1.0,0.45,0.80] };
+
+function glInit(){
+  if(!WEBGL_OK) return;
+  try {
+    GL.L = makeProg(LIT_VS, LIT_FS, ['aPos','aNormal'],
+      ['uModel','uVP','uColor','uCam','uSun','uSkyCol','uGndCol','uFogCol','uFog','uEm','uSpec']);
+    GL.F = makeProg(FX_VS, FX_FS, ['aPos','aCol'], ['uVP']);
+    GL.S = makeProg(SKY_VS, SKY_FS, ['aPos'], ['uH','uP','uV','uT','uTime','uStars','uGlow','uSunUV']);
+
+    MESH.box   = buildGeo(geoBox());
+    MESH.cyl6  = buildGeo(geoCyl(6, 0.5, 0.5, 1));
+    MESH.cyl10 = buildGeo(geoCyl(10, 0.5, 0.5, 1));
+    MESH.cyl12 = buildGeo(geoCyl(12, 0.5, 0.5, 1));
+    MESH.cone  = buildGeo(geoCyl(8, 0.0, 0.5, 1));
+    MESH.frust = buildGeo(geoCyl(10, 0.31, 0.5, 1));
+    MESH.frustUp = buildGeo(geoCyl(10, 0.5, 0.34, 1));
+    MESH.sph   = buildGeo(geoSph(6, 8));
+    MESH.sphLo = buildGeo(geoSph(4, 6));
+    MESH.oct   = buildGeo(geoOcta());
+
+    GL.skyBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, GL.skyBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+
+    GL.fxBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, GL.fxBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, FXCAP * 4, gl.DYNAMIC_DRAW);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.disable(gl.CULL_FACE);
+    GL.ready = true;
+  } catch(e){
+    if(window.console) console.error('WebGL init failed:', e);
+    GL.ready = false;
+  }
+}
+
+function drawMesh(mesh, color, opt){
+  var c = typeof color === 'string' ? col3(color) : color;
+  gl.uniformMatrix4fv(GL.L.u.uModel, false, MST[mdepth]);
+  gl.uniform3f(GL.L.u.uColor, c[0], c[1], c[2]);
+  gl.uniform1f(GL.L.u.uEm, (opt && opt.em) || 0);
+  gl.uniform1f(GL.L.u.uSpec, (opt && opt.spec) || 0);
+  if(GL.lastPos !== mesh.pos){
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.pos);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    GL.lastPos = mesh.pos;
+  }
+  if(GL.lastNor !== mesh.nor){
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.nor);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    GL.lastNor = mesh.nor;
+  }
+  gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+}
+
+function part(mesh, color, x,y,z, sx,sy,sz, rx,ry,rz, opt){
+  mPush(x,y,z, rx,ry,rz, sx,sy,sz);
+  drawMesh(mesh, color, opt);
+  mPop();
+}
+
+function glBegin(t, ox, oy){
+  var w = glc.width || 1, h = glc.height || 1;
+  gl.viewport(0, 0, w, h);
+  gl.clearColor(0.08, 0.04, 0.25, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  var f = clamp(feverMode, 0, 1);
+  var cH = mixRGB(PAL_N.H, PAL_F.H, f);
+  var cP = mixRGB(PAL_N.P, PAL_F.P, f);
+  var cV = mixRGB(PAL_N.V, PAL_F.V, f);
+  var cT = mixRGB(PAL_N.T, PAL_F.T, f);
+  GL.fogCol = mixRGB(PAL_N.fog, PAL_F.fog, f);
+  GL.ambSky = mixRGB(PAL_N.sky, PAL_F.sky, f);
+  GL.ambGnd = mixRGB(PAL_N.gnd, PAL_F.gnd, f);
+  var sunCol = mixRGB(PAL_N.sun, PAL_F.sun, f);
+  var haloCol = mixRGB(PAL_N.sunHalo, PAL_F.sunHalo, f);
+
+  // ---- sky quad ----
+  gl.disable(gl.BLEND);
+  gl.disable(gl.DEPTH_TEST);
+  gl.depthMask(false);
+  gl.useProgram(GL.S.p);
+  gl.uniform3fv(GL.S.u.uH, cH);
+  gl.uniform3fv(GL.S.u.uP, cP);
+  gl.uniform3fv(GL.S.u.uV, cV);
+  gl.uniform3fv(GL.S.u.uT, cT);
+  gl.uniform1f(GL.S.u.uTime, t);
+  gl.uniform1f(GL.S.u.uStars, lerp(PAL_N.stars, PAL_F.stars, f));
+  gl.uniform1f(GL.S.u.uGlow, lerp(PAL_N.glow, PAL_F.glow, f));
+  gl.uniform2f(GL.S.u.uSunUV, 0.26, 0.635);
+  gl.bindBuffer(gl.ARRAY_BUFFER, GL.skyBuf);
+  gl.enableVertexAttribArray(0);
+  gl.disableVertexAttribArray(1);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  // ---- camera ----
+  var sx = (ox || 0) / S, sy = (oy || 0) / S;
+  var ex = CAM.x - sx, ey = CAM.y + sy, ez = CAM.z;
+  m4persp(CAM.fov, W / H, 0.1, 140, GL.proj);
+  m4lookAt(ex, ey, ez, ex, ey, 0, 0, 1, 0, GL.view);
+  m4mul(GL.proj, GL.view, GL.vp);
+  GL.cam[0] = ex; GL.cam[1] = ey; GL.cam[2] = ez;
+
+  // ---- lit program ----
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthMask(true);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(GL.L.p);
+  gl.uniformMatrix4fv(GL.L.u.uVP, false, GL.vp);
+  gl.uniform3fv(GL.L.u.uCam, GL.cam);
+  gl.uniform3fv(GL.L.u.uSun, GL.sun);
+  gl.uniform3fv(GL.L.u.uSkyCol, GL.ambSky);
+  gl.uniform3fv(GL.L.u.uGndCol, GL.ambGnd);
+  gl.uniform3fv(GL.L.u.uFogCol, GL.fogCol);
+  gl.uniform2f(GL.L.u.uFog, 14, 36);
+  gl.enableVertexAttribArray(0);
+  gl.enableVertexAttribArray(1);
+  GL.lastPos = null; GL.lastNor = null;
+  mdepth = 0; m4ident(MST[0]);
+  fxN = 0;
+  GL.sunCol = sunCol; GL.haloCol = haloCol;
+}
+
+function glEnd(){
+  // ---- FX pass (unlit, alpha blended) ----
+  if(fxN > 0){
+    gl.useProgram(GL.F.p);
+    gl.uniformMatrix4fv(GL.F.u.uVP, false, GL.vp);
+    gl.bindBuffer(gl.ARRAY_BUFFER, GL.fxBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, fxData.subarray(0, fxN));
+    gl.enableVertexAttribArray(0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.drawArrays(gl.TRIANGLES, 0, fxN / 7);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+  }
+  // restore state for next frame
+  gl.disableVertexAttribArray(1);
+}
+
+/* ============================================================
+   СЦЕНА: ЗЕМЛЯ, ГОРЫ, ТРУБЫ, ОБЛАКА
+   ============================================================ */
+function drawGround(t){
+  // большое травяное поле
+  part(MESH.box, '#2fbf7f', 0, -0.52, -18, 90, 1.0, 70);
+  // клетчатая площадка (верх на y = 0)
+  var cols = 8, rows = 4, cs = 1.1;
+  for(var ix=0; ix<cols; ix++){
+    for(var iz=0; iz<rows; iz++){
+      var tx = (ix - (cols-1)/2) * cs;
+      var tz = -1.65 + (iz + 0.5) * 1.05;
+      var col = ((ix + iz) & 1) ? '#43d692' : '#2fbf7f';
+      part(MESH.box, col, tx, -0.04, tz, cs*0.985, 0.08, 1.035);
+    }
+  }
+  // передний бортик
+  part(MESH.box, '#1f7a5a', 0, -0.55, 2.66, cols*cs, 1.1, 0.5);
+  part(MESH.box, '#ffe27a', 0, 0.025, 2.40, cols*cs*0.98, 0.05, 0.07, 0,0,0, {em:0.6});
+}
+
+function drawTree(x, z, s){
+  part(MESH.cyl6, '#7a4a2a', x, 0.5*s, z, 0.28*s, 1.0*s, 0.28*s);
+  part(MESH.cone, '#1fae74', x, 1.5*s, z, 1.5*s, 1.5*s, 1.5*s);
+  part(MESH.cone, '#2fc986', x, 2.25*s, z, 1.15*s, 1.2*s, 1.15*s);
+  part(MESH.cone, '#57e3a0', x, 2.85*s, z, 0.75*s, 0.9*s, 0.75*s, 0, 0.4, 0);
+}
+
+var CLOUDS = [
+  { x:-6.5, y:7.4, z:-19, s:2.4, sp:0.32 },
+  { x:-1.0, y:8.6, z:-24, s:3.0, sp:0.24 },
+  { x: 4.2, y:6.9, z:-16, s:2.0, sp:0.40 },
+  { x: 8.5, y:8.2, z:-22, s:2.6, sp:0.28 }
+];
+
+function drawScenery(t){
+  // солнце (низкополигональный диск)
+  mPush(-8.4, 10.8, -46, 0, 0, 0);
+  part(MESH.cyl12, GL.haloCol, 0, 0, -0.5, 8.2, 0.2, 8.2, Math.PI/2, 0, 0, {em:1});
+  part(MESH.cyl12, GL.sunCol, 0, 0, 0.1, 5.4, 0.2, 5.4, Math.PI/2, 0, 0, {em:1});
+  mPop();
+
+  // низкополигональные холмы
+  part(MESH.sph, '#5a3fd0', -7.2, -0.7, -13, 10, 4.6, 6, 0, 0.3, 0);
+  part(MESH.sph, '#3f57d8',  3.8, -0.7, -14.5, 12, 5.2, 6, 0, 0.6, 0);
+  part(MESH.sph, '#2c9f8f', -2.6, -0.8, -9.5, 7, 3.4, 4.5, 0, 0.2, 0);
+  part(MESH.sph, '#2ab377',  5.2, -0.8, -9.0, 6.5, 3.2, 4, 0, 0.5, 0);
+  part(MESH.sph, '#33c08a', -6.4, -0.8, -7.4, 5.5, 2.6, 4, 0, 0.1, 0);
+
+  // ёлки
+  drawTree(-4.05, -4.0, 1.30);
+  drawTree(-2.55, -6.8, 1.15);
+  drawTree(-5.60, -7.6, 1.45);
+  drawTree( 5.30, -8.4, 1.25);
+
+  // облака
+  for(var i=0;i<CLOUDS.length;i++){
+    var c = CLOUDS[i];
+    var cx = ((c.x + t*c.sp + 14) % 28) - 14;
+    var s = c.s;
+    part(MESH.sphLo, '#ffffff', cx,      c.y,        c.z, s*1.3, s*0.72, s*0.9, 0, t*0.05, 0, {em:0.45});
+    part(MESH.sphLo, '#fff2fb', cx+0.9*s, c.y+0.18*s, c.z+0.1, s*1.0, s*0.62, s*0.8, 0, t*0.05+0.5, 0, {em:0.45});
+    part(MESH.sphLo, '#ffe6f6', cx-0.95*s, c.y-0.05*s, c.z, s*0.95, s*0.55, s*0.8, 0, t*0.05+1.1, 0, {em:0.45});
+  }
+}
+
+function drawPipe3D(x, h, t){
+  var z = -0.75;
+  part(MESH.cyl12, '#1fbf5a', x, h/2, z, 1.24, h, 1.24);
+  part(MESH.box, '#93f7b0', x - 0.30, h/2, z + 0.46, 0.17, h*0.86, 0.26, 0, 0, 0, {em:0.18});
+  part(MESH.box, '#0f8f47', x + 0.38, h/2, z + 0.44, 0.18, h*0.88, 0.22);
+  part(MESH.cyl12, '#27d96a', x, h + 0.14, z, 1.54, 0.32, 1.54, 0, 0, 0, {spec:0.25});
+  part(MESH.cyl12, '#0a3a22', x, h + 0.305, z, 1.10, 0.05, 1.10);
+  part(MESH.cyl12, '#7dffb0', x, h + 0.30, z, 1.22, 0.03, 1.22, 0,0,0, {em:0.35});
+}
+
+/* ============================================================
+   БЛОКИ, ЦВЕТЫ, ПРЕДМЕТЫ
+   ============================================================ */
+function drawFlower3D(cx, cy, cz, scale, t, rainbow, b){
+  var sway = Math.sin(t*2 + (b ? b.i : 0))*0.14;
+  mPush(cx, cy, cz, 0, sway, 0);
+  part(MESH.cyl6, '#2fae4f', 0, -0.34, 0, 0.11, 0.5, 0.11);
+  part(MESH.box, '#3ccf63', -0.16, -0.42, 0.02, 0.26, 0.11, 0.06, 0, 0, 0.5);
+  part(MESH.box, '#3ccf63', 0.16, -0.42, 0.02, 0.26, 0.11, 0.06, 0, 0, -0.5);
+  var n = 7;
+  for(var i=0;i<n;i++){
+    var a = i/n*TAU + t*0.8;
+    var px = Math.cos(a)*0.27*scale, py = Math.sin(a)*0.27*scale;
+    var col = rainbow ? ('hsl(' + (((i/n*360 + t*90) % 360)|0) + ',100%,62%)') : (i%2 ? '#ff6a1a' : '#ffb01a');
+    part(MESH.oct, col, px, py, -0.05, 0.44*scale, 0.44*scale, 0.14, 0, 0, a, {em: rainbow ? 0.5 : 0.3});
+  }
+  part(MESH.cyl10, '#3a2410', 0, 0, 0.08, 0.34, 0.10, 0.34, Math.PI/2, 0, 0, {em:0.1});
+  part(MESH.cyl10, rainbow ? '#ffffff' : '#ffe27a', 0, 0, 0.15, 0.25, 0.08, 0.25, Math.PI/2, 0, 0, {em:0.55});
+  part(MESH.box, '#2a1a10', -0.058, 0.035, 0.205, 0.045, 0.08, 0.02);
+  part(MESH.box, '#2a1a10',  0.058, 0.035, 0.205, 0.045, 0.08, 0.02);
+  part(MESH.box, '#2a1a10', 0, -0.045, 0.205, 0.12, 0.035, 0.02);
+  mPop();
+}
+
+function drawBrick3D(b, t){
+  part(MESH.box, '#d9651f', 0,0,0, 1,1,1, 0,0,0, {spec:0.06});
+  part(MESH.box, '#ffb066', 0,  0.45, 0.505, 0.86, 0.055, 0.035);
+  part(MESH.box, '#ffb066', 0, -0.45, 0.505, 0.86, 0.055, 0.035);
+  part(MESH.box, '#ffb066', -0.45, 0, 0.505, 0.055, 0.86, 0.035);
+  part(MESH.box, '#ffb066',  0.45, 0, 0.505, 0.055, 0.86, 0.035);
+  part(MESH.box, '#ffd0a0', 0, 0.36, 0.51, 0.72, 0.05, 0.035, 0,0,0, {em:0.25});
+  part(MESH.box, '#8a3408', 0, -0.20, 0.505, 0.86, 0.035, 0.035);
+  part(MESH.box, '#8a3408', 0,  0.00, 0.505, 0.86, 0.035, 0.035);
+  part(MESH.box, '#8a3408', 0,  0.20, 0.505, 0.86, 0.035, 0.035);
+  part(MESH.box, '#8a3408', -0.28, -0.30, 0.505, 0.035, 0.19, 0.035);
+  part(MESH.box, '#8a3408',  0.28, -0.30, 0.505, 0.035, 0.19, 0.035);
+  part(MESH.box, '#8a3408',  0.00, -0.10, 0.505, 0.035, 0.19, 0.035);
+  part(MESH.box, '#8a3408', -0.28,  0.10, 0.505, 0.035, 0.19, 0.035);
+  part(MESH.box, '#8a3408',  0.28,  0.10, 0.505, 0.035, 0.19, 0.035);
+  part(MESH.box, '#8a3408',  0.00,  0.30, 0.505, 0.035, 0.19, 0.035);
+}
+
+var QMARK = [[1,0],[2,0],[3,0],[0,1],[4,1],[4,2],[3,3],[2,4],[2,5],[2,7]];
+function drawGold3D(b, t){
+  var pulse = 0.5 + Math.sin(t*3 + b.i)*0.5;
+  part(MESH.box, '#ffbe1a', 0,0,0, 1,1,1, 0,0,0, {spec:0.65, em:0.16 + pulse*0.13});
+  part(MESH.box, '#fff0a0', 0,  0.43, 0.505, 0.86, 0.07, 0.035, 0,0,0, {em:0.4});
+  part(MESH.box, '#fff0a0', 0, -0.43, 0.505, 0.86, 0.07, 0.035, 0,0,0, {em:0.4});
+  part(MESH.box, '#fff0a0', -0.43, 0, 0.505, 0.07, 0.86, 0.035, 0,0,0, {em:0.4});
+  part(MESH.box, '#fff0a0',  0.43, 0, 0.505, 0.07, 0.86, 0.035, 0,0,0, {em:0.4});
+  var rv = [[-0.36,0.36],[0.36,0.36],[-0.36,-0.36],[0.36,-0.36]];
+  for(var i=0;i<4;i++) part(MESH.box, '#8a5200', rv[i][0], rv[i][1], 0.512, 0.085, 0.085, 0.045);
+  for(var q=0;q<QMARK.length;q++){
+    var gx = (QMARK[q][0] - 2) * 0.10, gy = (3 - QMARK[q][1]) * 0.10;
+    part(MESH.box, '#7a4400', gx + 0.02, gy - 0.02, 0.512, 0.092, 0.092, 0.04);
+    part(MESH.box, '#fffbe6', gx, gy, 0.53, 0.088, 0.088, 0.045, 0,0,0, {em:0.35});
+  }
+  // радужная рамка скрытого мега-блока
+  if(b.kind === 'rainbow'){
+    var c1 = 'hsl(' + ((t*70) % 360 | 0) + ',100%,64%)';
+    part(MESH.box, c1, 0, 0.485, 0.535, 0.98, 0.035, 0.03, 0,0,0, {em:0.9});
+    var c2 = 'hsl(' + ((t*70 + 80) % 360 | 0) + ',100%,64%)';
+    part(MESH.box, c2, 0, -0.485, 0.535, 0.98, 0.035, 0.03, 0,0,0, {em:0.9});
+    var c3 = 'hsl(' + ((t*70 + 160) % 360 | 0) + ',100%,64%)';
+    part(MESH.box, c3, -0.485, 0, 0.535, 0.035, 0.98, 0.03, 0,0,0, {em:0.9});
+    var c4 = 'hsl(' + ((t*70 + 240) % 360 | 0) + ',100%,64%)';
+    part(MESH.box, c4, 0.485, 0, 0.535, 0.035, 0.98, 0.03, 0,0,0, {em:0.9});
+  }
+}
+
+function drawUsed3D(){
+  part(MESH.box, '#7a5a3c', 0,0,0, 1,1,1, 0,0,0, {spec:0.05});
+  part(MESH.box, '#a8875f', 0,  0.44, 0.505, 0.84, 0.06, 0.035);
+  part(MESH.box, '#a8875f', 0, -0.44, 0.505, 0.84, 0.06, 0.035);
+  part(MESH.box, '#a8875f', -0.44, 0, 0.505, 0.06, 0.84, 0.035);
+  part(MESH.box, '#a8875f',  0.44, 0, 0.505, 0.06, 0.84, 0.035);
+  var rv = [[-0.34,0.34],[0.34,0.34],[-0.34,-0.34],[0.34,-0.34]];
+  for(var i=0;i<4;i++) part(MESH.box, '#4a3018', rv[i][0], rv[i][1], 0.512, 0.085, 0.085, 0.045);
+  part(MESH.box, '#5c4128', 0, 0, 0.505, 0.46, 0.46, 0.03, 0, 0, 0.78);
+}
+
+function drawThorn3D(b, t){
+  part(MESH.box, '#3a0a1e', 0,0,0, 1,1,1, 0,0,0, {spec:0.2});
+  var glow = 0.35 + 0.25*Math.sin(t*8);
+  part(MESH.box, '#ff3b5c', 0,  0.45, 0.505, 0.86, 0.06, 0.035, 0,0,0, {em:glow});
+  part(MESH.box, '#ff3b5c', 0, -0.45, 0.505, 0.86, 0.06, 0.035, 0,0,0, {em:glow});
+  part(MESH.box, '#ff3b5c', -0.45, 0, 0.505, 0.06, 0.86, 0.035, 0,0,0, {em:glow});
+  part(MESH.box, '#ff3b5c',  0.45, 0, 0.505, 0.06, 0.86, 0.035, 0,0,0, {em:glow});
+  var sp = [[0,0.02],[-0.3,0.28],[0.3,0.28],[-0.3,-0.28],[0.3,-0.28]];
+  for(var i=0;i<sp.length;i++){
+    part(MESH.cone, i===0 ? '#ff9ab0' : '#ff3b5c', sp[i][0], sp[i][1], 0.66, 0.26, 0.36, 0.26, Math.PI/2, 0, 0, {em:0.35});
+  }
+}
+
+function drawBlock3D(b, t){
+  var groove = blockGroove(b.i, t);
+  var cx = wx(b.x);
+  var cy = wy(BLOCK_TOP + BS/2 - b.bump*16 + groove);
+  var sc = 0.975 * (1 + b.pop*0.14);
+  var bobY = Math.sin(t*1.6 + b.i*0.8)*0.03;
+  var ry = Math.sin(t*1.1 + b.i*0.9)*0.07;
+  var rz = Math.sin(t*1.7 + b.i*1.3)*0.035;
+  mPush(cx, cy + bobY, 0.05, 0, ry, rz, sc, sc, sc);
+  if(!b.revealed){
+    if(b.face === 'brick') drawBrick3D(b, t);
+    else drawGold3D(b, t);
+  } else if(b.kind === 'thorn'){
+    drawThorn3D(b, t);
+  } else {
+    drawUsed3D();
+  }
+  mPop();
+  if(b.revealed && (b.kind === 'fire' || b.kind === 'rainbow')){
+    drawFlower3D(cx, cy + bobY + 0.50 + 0.30 + b.pop*0.12, 0.10, 1 + b.pop*0.25, t, b.kind === 'rainbow', b);
+  }
+}
+
+function drawCoins3D(t){
+  for(var i=0;i<coins.length;i++){
+    var co = coins[i];
+    var col = co.color || '#ffd23f';
+    var fade = co.kind === 'burst' ? clamp(co.life/0.45, 0, 1) : 1;
+    if(fade < 0.03) continue;
+    var X = (co.x-270)/S, Y = (700-co.y)/S;
+    var Z = (co.kind === 'rain') ? 0.55 + 0.55*Math.sin(co.x*0.07 + co.y*0.035) : 0.55;
+    var sz = co.size / S * 1.25 * (0.4 + 0.6*fade);
+    mPush(X, Y, Z, Math.PI/2, co.rot, 0, sz, sz*0.24, sz);
+    drawMesh(MESH.cyl10, col, {em:0.32, spec:0.85});
+    mPush(0, 0.07, 0, 0, 0, 0, 0.6, 0.14, 0.6);
+    drawMesh(MESH.cyl10, '#fff3b0', {em:0.45});
+    mPop();
+    mPop();
+  }
+}
+
+function drawSparks3D(t){
+  for(var i=0;i<sparks.length;i++){
+    var sp = sparks[i];
+    var a = clamp(sp.life/sp.max, 0, 1);
+    if(a < 0.035) continue;
+    var X = (sp.x-270)/S, Y = (700-sp.y)/S, Z = 0.5 + (sp.size % 1)*0.3;
+    var sz = sp.size/S * 2.3 * (0.35 + 0.65*a);
+    part(MESH.oct, sp.color, X, Y, Z, sz, sz, sz, i*0.7 + t*2, i*1.1, 0, {em:1});
+  }
+}
+
+function drawPetals3D(t){
+  for(var i=0;i<petals.length;i++){
+    var pe = petals[i];
+    var X = (pe.x-270)/S, Y = (700-pe.y)/S;
+    var Z = -2.4 + ((i*37) % 10)/10 * 3.8;
+    var sz = pe.r/S * 2.5;
+    part(MESH.oct, 'hsl(' + (pe.hue|0) + ',100%,70%)', X, Y, Z, sz*1.3, sz*0.7, sz*0.3, pe.rot, pe.rot*0.7 + t, 0, {em:0.45});
+  }
+}
+
+/* ============================================================
+   ГЕРОЙ (low-poly водопроводчик) + ПАУТИНА
+   ============================================================ */
+var handW = [0, 8, 0.1];
+var webNeed = false;
+
+function drawHeroLeg(side, rotZ, rotX, lift){
+  mPush(side*0.13, 0.42 + lift, 0, rotX, 0, rotZ);
+  part(MESH.box, '#2b57c9', 0, -0.17, 0, 0.17, 0.32, 0.19);
+  part(MESH.box, '#5a2c12', 0, -0.355, 0.045, 0.20, 0.11, 0.28);
+  part(MESH.box, '#7a3d1a', 0, -0.315, 0.045, 0.205, 0.03, 0.285);
+  mPop();
+}
+
+function drawHeroArm(side, ang, rotX){
+  mPush(side*0.30, 0.78, 0, rotX, 0, side*ang);
+  part(MESH.box, '#e8352b', 0, -0.11, 0, 0.145, 0.22, 0.16);
+  part(MESH.box, '#ffcda0', 0, -0.30, 0, 0.135, 0.16, 0.135);
+  if(webNeed && side > 0) handW = xfPoint(0, -0.335, 0.02);
+  mPop();
+}
+
+function drawHero3D(t){
+  var wxh = (hero.x - 270) / S;
+  var wyh = (700 - hero.y) / S;
+  var st = hero.state;
+  var bobY = 0, hipX = 0, rZ = 0, rX = 0, rY = 0, pivotY = 0.55;
+  var armL = 12*DEG, armR = 12*DEG, armLx = 0, armRx = 0;
+  var legL = 0, legR = 0, legLx = 0, legRx = 0, liftL = 0, liftR = 0;
+  webNeed = false;
+
+  if(st === 'idle'){
+    bobY = Math.sin(t*2.4)*0.012;
+    armL = (12 + Math.sin(t*2.2)*5)*DEG;
+    armR = (12 - Math.sin(t*2.2)*5)*DEG;
+  } else if(st === 'run'){
+    var sw = Math.sin(hero.runPhase);
+    bobY = -Math.abs(sw)*0.05;
+    legLx = -sw*0.85; legRx = sw*0.85;
+    armLx = sw*0.9; armRx = -sw*0.9;
+    armL = 0.18; armR = 0.18;
+    rZ = 0.07;
+  } else if(st === 'jump' || st === 'fever'){
+    webNeed = true;
+    var awx = wx(webFx.ax), awy = wy(webFx.ay);
+    var theta = Math.atan2(awx - wxh, awy - (wyh + 0.95));
+    rZ = -theta * 0.94;
+    pivotY = 0.95;
+    armR = 172*DEG;
+    armL = 100*DEG;
+    if(st === 'fever'){
+      var sw2 = Math.sin(t*6.2);
+      legLx = -0.55 + sw2*0.2; legRx = -0.35 - sw2*0.2;
+      legL = -0.26; legR = 0.30;
+    } else {
+      var sw3 = Math.sin(t*9);
+      legLx = -0.62 + sw3*0.12; legRx = -0.30 - sw3*0.12;
+      legL = -0.30; legR = 0.36;
+      armLx = 0.25;
+    }
+  } else if(st === 'dance'){
+    var P = dancePose(hero.danceT + hero.danceSeed);
+    bobY = P.y / S;
+    hipX = P.hip / S;
+    rZ = -P.tilt;
+    rY = P.spinY || 0;
+    pivotY = 0.5;
+    armL = P.armL * DEG; armR = P.armR * DEG;
+    legL = -P.legL * DEG; legR = P.legR * DEG;
+    liftL = P.liftL / S; liftR = P.liftR / S;
+  } else if(st === 'bust'){
+    rZ = -hero.rot * 0.85;
+    rX = Math.sin(hero.rot) * 0.5;
+    pivotY = 0.55;
+    armL = 125*DEG; armR = 125*DEG;
+    legL = -0.5; legR = 0.5;
+  }
+
+  mPush(wxh, wyh + bobY, 0.12);
+  if(hipX) mPush(hipX, 0, 0);
+  mPush(0, pivotY, 0, rX, rY, rZ);
+  mPush(0, -pivotY, 0);
+
+  drawHeroLeg(-1, legL, legLx, liftL);
+  drawHeroLeg( 1, legR, legRx, liftR);
+
+  // torso
+  part(MESH.box, '#2b57c9', 0, 0.50, 0, 0.50, 0.22, 0.29);
+  part(MESH.box, '#1c3f9c', 0, 0.595, 0, 0.51, 0.05, 0.30);
+  part(MESH.box, '#e8352b', 0, 0.69, 0, 0.48, 0.22, 0.27);
+  part(MESH.box, '#2b57c9', 0, 0.67, 0.14, 0.32, 0.20, 0.035);
+  part(MESH.box, '#2b57c9', -0.13, 0.735, 0.142, 0.085, 0.17, 0.04);
+  part(MESH.box, '#2b57c9',  0.13, 0.735, 0.142, 0.085, 0.17, 0.04);
+  part(MESH.box, '#ffd23f', -0.135, 0.62, 0.165, 0.075, 0.075, 0.045);
+  part(MESH.box, '#ffd23f',  0.135, 0.62, 0.165, 0.075, 0.075, 0.045);
+  part(MESH.box, '#ffcda0', 0, 0.83, 0, 0.17, 0.09, 0.17);
+
+  drawHeroArm(-1, armL, armLx);
+  drawHeroArm( 1, armR, armRx);
+
+  // head + cap
+  mPush(0, 0.99, 0.02, 0, Math.sin(t*1.4)*0.04, 0);
+    part(MESH.box, '#ffcda0', 0, 0, 0, 0.40, 0.34, 0.34);
+    part(MESH.box, '#f0b98c', -0.215, -0.01, 0, 0.05, 0.10, 0.09);
+    part(MESH.box, '#f0b98c',  0.215, -0.01, 0, 0.05, 0.10, 0.09);
+    part(MESH.box, '#ffb894', 0, -0.025, 0.205, 0.10, 0.09, 0.09);
+    part(MESH.box, '#221a12', -0.09, 0.04, 0.172, 0.055, 0.085, 0.03);
+    part(MESH.box, '#221a12',  0.09, 0.04, 0.172, 0.055, 0.085, 0.03);
+    part(MESH.box, '#ffffff', -0.078, 0.062, 0.188, 0.022, 0.024, 0.012);
+    part(MESH.box, '#ffffff',  0.102, 0.062, 0.188, 0.022, 0.024, 0.012);
+    part(MESH.box, '#3b2a1e', -0.09, 0.108, 0.176, 0.10, 0.026, 0.03);
+    part(MESH.box, '#3b2a1e',  0.09, 0.108, 0.176, 0.10, 0.026, 0.03);
+    part(MESH.box, '#3b2a1e', -0.075, -0.085, 0.192, 0.135, 0.065, 0.065, 0, 0, 0.12);
+    part(MESH.box, '#3b2a1e',  0.075, -0.085, 0.192, 0.135, 0.065, 0.065, 0, 0, -0.12);
+    part(MESH.box, '#3b2a1e', -0.16, -0.10, 0.185, 0.07, 0.05, 0.055, 0, 0, 0.3);
+    part(MESH.box, '#3b2a1e',  0.16, -0.10, 0.185, 0.07, 0.05, 0.055, 0, 0, -0.3);
+    part(MESH.box, '#3b2a1e', -0.20, 0.0, -0.02, 0.04, 0.17, 0.25);
+    part(MESH.box, '#3b2a1e',  0.20, 0.0, -0.02, 0.04, 0.17, 0.25);
+    part(MESH.box, '#3b2a1e', 0, 0.04, -0.175, 0.42, 0.20, 0.06);
+    part(MESH.box, '#e8352b', 0, 0.165, 0, 0.43, 0.12, 0.38);
+    part(MESH.box, '#ff5a4a', 0, 0.235, 0, 0.36, 0.06, 0.32);
+    part(MESH.box, '#c4231b', 0, 0.112, 0.255, 0.42, 0.05, 0.23);
+    part(MESH.box, '#ff6a5a', 0, 0.138, 0.34, 0.40, 0.022, 0.05);
+    part(MESH.cyl10, '#fff6d0', 0, 0.165, 0.196, 0.155, 0.03, 0.155, Math.PI/2, 0, 0, {em:0.25});
+    part(MESH.box, '#e8352b', -0.016, 0.165, 0.216, 0.022, 0.078, 0.015);
+    part(MESH.box, '#e8352b',  0.008, 0.194, 0.216, 0.052, 0.022, 0.015);
+    part(MESH.box, '#e8352b',  0.002, 0.165, 0.216, 0.042, 0.02, 0.015);
+  mPop();
+
+  mPop(); mPop();
+  if(hipX) mPop();
+  mPop();
+}
+
+function webRibbon(h, a, halfW, col, alpha){
+  var dx = a[0]-h[0], dy = a[1]-h[1];
+  var pl = Math.sqrt(dx*dx + dy*dy) || 0.001;
+  var px = -dy/pl, py = dx/pl;
+  var len = Math.sqrt(dx*dx + dy*dy + (a[2]-h[2])*(a[2]-h[2]));
+  var mx = (h[0]+a[0])/2, my = (h[1]+a[1])/2 - len*0.05, mz = (h[2]+a[2])/2;
+  var w1 = halfW, w2 = halfW*0.72, w3 = halfW*0.55;
+  var p1x = h[0]+px*w1, p1y = h[1]+py*w1, p2x = h[0]-px*w1, p2y = h[1]-py*w1;
+  var p3x = mx-px*w2, p3y = my-py*w2, p4x = mx+px*w2, p4y = my+py*w2;
+  var p5x = a[0]-px*w3, p5y = a[1]-py*w3, p6x = a[0]+px*w3, p6y = a[1]+py*w3;
+  fxTri(p1x,p1y,h[2], p2x,p2y,h[2], p3x,p3y,mz, col, alpha);
+  fxTri(p1x,p1y,h[2], p3x,p3y,mz, p4x,p4y,mz, col, alpha);
+  fxTri(p4x,p4y,mz, p3x,p3y,mz, p5x,p5y,a[2], col, alpha);
+  fxTri(p4x,p4y,mz, p5x,p5y,a[2], p6x,p6y,a[2], col, alpha);
+}
+
+function drawWeb3D(t){
+  var fade = clamp(webFx.fade, 0, 1);
+  if(fade < 0.02) return;
+  var h;
+  if(webNeed) h = handW;
+  else h = [(hero.x-270)/S, (700-hero.y)/S + 0.8, 0.12];
+  var a = [wx(webFx.ax), wy(webFx.ay), 0.06];
+  var grow = clamp(webFx.t / 0.09, 0, 1);
+  grow = 1 - Math.pow(1-grow, 3);
+  var end = [h[0] + (a[0]-h[0])*grow, h[1] + (a[1]-h[1])*grow, h[2] + (a[2]-h[2])*grow];
+
+  // мягкое свечение + основная нить
+  webRibbon(h, end, 0.055, '#bff6ff', 0.22 * fade);
+  webRibbon(h, end, 0.017, '#ffffff', 0.96 * fade);
+  webRibbon(h, end, 0.007, '#d8fbff', 0.9 * fade);
+
+  // «клякса» паутины в точке крепления
+  if(grow > 0.85){
+    var sa = fade * clamp((grow-0.85)/0.15, 0, 1);
+    var R = 0.19 + 0.03*Math.sin(t*9);
+    for(var k=0;k<8;k++){
+      var ang = k/8*TAU + t*0.7;
+      var ca = Math.cos(ang), sn = Math.sin(ang);
+      var tx = a[0] + ca*R, ty = a[1] + sn*R;
+      var bx = a[0] + ca*0.03, by = a[1] + sn*0.03;
+      var wx2 = -sn*0.045, wy2 = ca*0.045;
+      fxTri(bx+wx2, by+wy2, a[2]+0.02, bx-wx2, by-wy2, a[2]+0.02, tx, ty, a[2]+0.02, '#ffffff', 0.85*sa);
+    }
+    for(var j=0;j<6;j++){
+      var a0 = j/6*TAU, a1 = (j+1)/6*TAU;
+      fxTri(a[0], a[1], a[2]+0.03, a[0]+Math.cos(a0)*0.075, a[1]+Math.sin(a0)*0.075, a[2]+0.03,
+            a[0]+Math.cos(a1)*0.075, a[1]+Math.sin(a1)*0.075, a[2]+0.03, '#ffffff', 0.9*sa);
+    }
+  }
+}
+
+/* ============================================================
+   ХАТСУНЭ МИКУ (гигантская low-poly голограмма на фоне)
+   ============================================================ */
+var MX = 2.15, MZ = -4.4;
+
+var FLIES = [
+  { cx:-1.55, cy:6.75, cz:-3.0, rx:1.5, ry:0.75, rz:0.9, sp:0.70, ph:0.0, s:0.92, col:'#3fa9ff' },
+  { cx:-2.35, cy:5.10, cz:-2.6, rx:1.2, ry:0.7, rz:0.8, sp:0.55, ph:1.7, s:0.82, col:'#52d8ff' },
+  { cx:-0.55, cy:7.95, cz:-3.6, rx:1.6, ry:0.55, rz:0.7, sp:0.80, ph:3.1, s:0.88, col:'#ffe15c' },
+  { cx: 0.75, cy:7.55, cz:-3.2, rx:1.3, ry:0.85, rz:0.6, sp:0.65, ph:4.4, s:0.78, col:'#ff8a3d' },
+  { cx: 1.55, cy:5.70, cz:-2.9, rx:1.4, ry:0.7, rz:0.7, sp:0.50, ph:2.3, s:0.80, col:'#ff4d5e' },
+  { cx:-1.85, cy:3.30, cz:-2.9, rx:1.7, ry:0.5, rz:0.6, sp:0.45, ph:5.2, s:0.86, col:'#7df2c8' },
+  { cx:-0.15, cy:8.70, cz:-4.0, rx:1.8, ry:0.45, rz:0.5, sp:0.60, ph:0.9, s:0.72, col:'#b06bff' }
+];
+
+function drawButterfly(t, x, y, z, s, col, ph){
+  var flap = 0.30 + Math.abs(Math.sin(t*12 + ph)) * 0.62;
+  mPush(x, y, z, Math.sin(t*1.4 + ph)*0.2, Math.sin(t*0.8 + ph)*0.5, Math.sin(t*1.9 + ph)*0.3);
+  part(MESH.box, '#23232f', 0, 0, 0, 0.07*s, 0.34*s, 0.07*s);
+  for(var sd=-1; sd<=1; sd+=2){
+    mPush(0, 0.02*s, 0, 0, 0, sd * flap);
+    part(MESH.oct, col, sd*0.27*s, 0.13*s, 0, 0.54*s, 0.46*s, 0.06, 0, 0, 0, {em:0.6});
+    part(MESH.oct, col, sd*0.20*s, -0.13*s, 0, 0.38*s, 0.32*s, 0.05, 0, 0, 0, {em:0.5});
+    part(MESH.oct, '#ffffff', sd*0.31*s, 0.17*s, 0.012, 0.16*s, 0.14*s, 0.04, 0, 0, 0, {em:0.6});
+    mPop();
+  }
+  mPop();
+}
+
+function drawButterflies(t){
+  var tt = t * (1 + feverMode*0.7);
+  for(var i=0;i<FLIES.length;i++){
+    var f = FLIES[i];
+    var a = tt*f.sp + f.ph;
+    var x = MX + f.cx + Math.cos(a)*f.rx;
+    var y = f.cy + Math.sin(a*1.7 + f.ph)*f.ry;
+    var z = f.cz + Math.sin(a*0.9 + f.ph)*f.rz;
+    drawButterfly(t, x, y, z, f.s, f.col, f.ph);
+  }
+}
+
+function drawMikuTail(sd, bends, lens, widths, tt){
+  mPush(sd*0.62, 5.62, -0.16);
+    part(MESH.box, '#14151d', 0, -0.02, 0, 0.30, 0.34, 0.30);
+    part(MESH.box, sd>0 ? '#39c5bb' : '#ff4fa3', 0, 0.15, 0, 0.35, 0.07, 0.35, 0,0,0, {em:0.65});
+    var n = bends.length;
+    for(var i=0;i<n;i++){
+      var bend = bends[i] + Math.sin(tt*1.5 + i*0.8 + sd)*0.085;
+      var tw = Math.sin(tt*1.1 + i*0.6 + sd*1.3)*0.11;
+      mPush(i === 0 ? 0 : 0, i === 0 ? -0.08 : 0, 0, tw, sd*0.28 + (i%2 ? 0.12 : -0.08), bend);
+        var len = lens[i], w = widths[i];
+        part(MESH.oct, (i % 2 === 0) ? '#39c5bb' : '#2fb4ac', 0, -len/2, 0, w, len*1.16, w*0.84);
+        if(i === 0) part(MESH.oct, '#7ff0e6', 0, -len*0.38, w*0.30, w*0.5, len*0.5, w*0.28, 0,0,0, {em:0.18});
+        mPush(0, -len*0.96, 0);
+    }
+    for(var p=0;p<2*n+1;p++) mPop();
+}
+
+var MIKU_TAIL_L = {
+  bends: [-1.15, 0.28, 0.34, 0.34, 0.30, 0.25],
+  lens:  [0.95, 0.95, 0.95, 0.92, 0.88, 0.82],
+  widths:[0.64, 0.60, 0.54, 0.47, 0.38, 0.27]
+};
+var MIKU_TAIL_R = {
+  bends: [0.75, -0.20, -0.20, -0.13, -0.08, -0.06],
+  lens:  [0.95, 0.95, 0.95, 0.92, 0.88, 0.82],
+  widths:[0.62, 0.57, 0.51, 0.44, 0.35, 0.25]
+};
+
+function drawMiku(t){
+  var f = clamp(feverMode, 0, 1);
+  var tt = t * (1 + f*0.8);
+  var bob = Math.sin(tt*1.6)*0.035;
+  var swayY = Math.sin(tt*0.75)*0.17;
+  var swayZ = Math.sin(tt*1.25)*0.035;
+
+  // ---- сцена-подиум ----
+  mPush(MX, 0, MZ);
+    part(MESH.cyl12, '#2a1f66', 0, 0.06, 0, 5.9, 0.14, 5.9);
+    part(MESH.cyl12, '#39c5bb', 0, 0.135, 0, 6.1, 0.05, 6.1, 0,0,0, {em:0.75});
+    part(MESH.cyl12, '#ff3ea5', 0, 0.15, 0, 4.5, 0.04, 4.5, 0,0,0, {em:0.55});
+    part(MESH.cyl12, '#150e3d', 0, 0.165, 0, 3.7, 0.04, 3.7, 0,0,0, {em:0.05});
+    for(var k=0;k<6;k++){
+      var ha = tt*0.9 + k/6*TAU;
+      part(MESH.oct, k%2 ? '#39c5bb' : '#ff5ad9', Math.cos(ha)*2.6, 0.62 + Math.sin(tt*1.7+k)*0.38, Math.sin(ha)*2.6,
+           0.22, 0.44, 0.22, 0, ha, 0, {em:0.8});
+    }
+  mPop();
+
+  // ---- Мику ----
+  mPush(MX, 0.16 + bob, MZ, 0, swayY, swayZ, 1.22, 1.22, 1.22);
+
+  // ноги / боты
+  for(var sd=-1; sd<=1; sd+=2){
+    var lx = sd*0.30;
+    part(MESH.box, '#181923', lx, 0.30, 0.12, 0.44, 0.60, 0.74);
+    part(MESH.box, '#2b2c3c', lx, 0.60, 0.10, 0.46, 0.08, 0.76);
+    part(MESH.frust, '#1d1e2b', lx, 1.48, 0, 0.62, 1.70, 0.62);
+    part(MESH.cyl10, '#39c5bb', lx, 2.33, 0, 0.66, 0.12, 0.66, 0,0,0, {em:0.6});
+    part(MESH.frust, '#ffd9c2', lx, 2.74, 0, 0.64, 0.78, 0.64);
+  }
+
+  // юбка
+  part(MESH.frust, '#262a44', 0, 3.24, 0, 1.95, 0.90, 1.60);
+  part(MESH.frust, '#39c5bb', 0, 2.83, 0, 1.99, 0.10, 1.64, 0,0,0, {em:0.6});
+
+  // топ
+  part(MESH.frustUp, '#f4f8fb', 0, 4.16, 0, 0.95, 0.95, 0.72);
+  part(MESH.box, '#f7fafc', 0, 4.44, 0.05, 0.94, 0.34, 0.56);
+  part(MESH.box, '#d9e4ee', 0, 3.72, 0, 0.66, 0.08, 0.50);
+
+  // галстук
+  part(MESH.box, '#39c5bb', 0, 4.55, 0.32, 0.17, 0.16, 0.07, 0, 0, 0, {em:0.3});
+  part(MESH.box, '#39c5bb', 0.02, 4.06, 0.37, 0.17, 0.84, 0.05, 0, 0, 0.05, {em:0.3});
+  part(MESH.oct, '#39c5bb', 0.045, 3.55, 0.37, 0.30, 0.34, 0.07, 0, 0, 0, {em:0.3});
+  part(MESH.box, '#7ff0e6', -0.02, 4.06, 0.395, 0.04, 0.74, 0.02, 0, 0, 0.05, {em:0.35});
+
+  // плечи, шея
+  part(MESH.sph, '#ffd9c2', -0.50, 4.52, 0.02, 0.32, 0.30, 0.30);
+  part(MESH.sph, '#ffd9c2',  0.50, 4.52, 0.02, 0.32, 0.30, 0.30);
+  part(MESH.cyl6, '#ffd9c2', 0, 4.74, 0, 0.26, 0.34, 0.26);
+
+  // левая рука (опущена)
+  mPush(-0.52, 4.50, 0.02, 0, 0, -0.15);
+    part(MESH.cyl6, '#ffd9c2', 0, -0.36, 0, 0.26, 0.76, 0.26);
+    mPush(0, -0.72, 0, 0, 0, -0.10 - Math.sin(tt*1.3)*0.06);
+      part(MESH.cyl6, '#ffd9c2', 0, -0.33, 0.02, 0.23, 0.70, 0.23);
+      part(MESH.box, '#ffd9c2', 0, -0.76, 0.03, 0.22, 0.26, 0.15);
+    mPop();
+  mPop();
+
+  // правая рука (поднята к наушнику)
+  mPush(0.52, 4.50, 0.02, 0, 0, 1.35 + Math.sin(tt*1.6)*0.03);
+    part(MESH.cyl6, '#ffd9c2', 0, -0.36, 0, 0.26, 0.76, 0.26);
+    mPush(0, -0.72, 0, 0, 0, 2.30);
+      part(MESH.cyl6, '#ffd9c2', 0, -0.36, 0.02, 0.23, 0.76, 0.23);
+      part(MESH.box, '#e8352b', 0, -0.66, 0.02, 0.25, 0.07, 0.25, 0, 0, 0, {em:0.2});
+      part(MESH.box, '#ffd9c2', 0, -0.80, 0.03, 0.27, 0.28, 0.17);
+    mPop();
+  mPop();
+
+  // ---- голова ----
+  mPush(0, 5.30, 0.06, 0, -0.16 + swayY*0.4, -0.10 + Math.sin(tt*1.1)*0.03);
+    part(MESH.box, '#ffd9c2', 0, 0.06, 0, 0.78, 0.86, 0.72);
+    part(MESH.box, '#ffd9c2', 0, -0.36, 0.02, 0.52, 0.18, 0.62);
+    // закрытые глаза
+    for(var e=-1; e<=1; e+=2){
+      part(MESH.box, '#16232c', e*0.235, 0.085, 0.368, 0.125, 0.042, 0.02, 0, 0, 0.26);
+      part(MESH.box, '#16232c', e*0.135, 0.085, 0.368, 0.125, 0.042, 0.02, 0, 0, -0.26);
+      part(MESH.box, '#2f9f97', e*0.19, 0.185, 0.368, 0.17, 0.03, 0.02);
+      part(MESH.box, '#ff9aa8', e*0.285, -0.045, 0.356, 0.14, 0.065, 0.02, 0, 0, 0, {em:0.25});
+    }
+    part(MESH.box, '#c2556a', 0, -0.17, 0.368, 0.11, 0.03, 0.02);
+    part(MESH.box, '#ffb0a0', 0, -0.02, 0.372, 0.035, 0.045, 0.02);
+    // волосы: затылок, бока, верх
+    part(MESH.box, '#36bfb6', 0, 0.08, -0.30, 0.92, 0.74, 0.30);
+    part(MESH.box, '#39c5bb', -0.43, 0.12, -0.02, 0.17, 0.78, 0.80);
+    part(MESH.box, '#39c5bb',  0.43, 0.12, -0.02, 0.17, 0.78, 0.80);
+    part(MESH.box, '#3fd0c6', 0, 0.42, -0.02, 0.94, 0.30, 0.88);
+    part(MESH.oct, '#5fe3da', 0.10, 0.66, 0.06, 0.22, 0.36, 0.18, 0, 0, -0.35);
+    // чёлка
+    var bangX = [-0.34, -0.17, 0.0, 0.17, 0.34];
+    var bangL = [0.22, 0.27, 0.19, 0.25, 0.22];
+    var bangC = ['#3fd0c6', '#35bcb3', '#6ee9df', '#35bcb3', '#3fd0c6'];
+    for(var b2=0; b2<5; b2++){
+      part(MESH.box, bangC[b2], bangX[b2], 0.44 - bangL[b2]/2, 0.365, 0.185, bangL[b2], 0.15, 0, 0, bangX[b2] * -0.16);
+    }
+    // длинные пряди у лица
+    part(MESH.box, '#39c5bb', -0.385, -0.36, 0.30, 0.14, 0.96, 0.16, 0, 0, -0.05);
+    part(MESH.box, '#39c5bb',  0.385, -0.36, 0.30, 0.14, 0.96, 0.16, 0, 0, 0.05);
+    part(MESH.oct, '#2fb4ac', -0.41, -0.86, 0.30, 0.15, 0.26, 0.15);
+    part(MESH.oct, '#2fb4ac',  0.41, -0.86, 0.30, 0.15, 0.26, 0.15);
+    // наушники
+    part(MESH.box, '#15161f', 0, 0.62, -0.04, 0.64, 0.15, 0.24);
+    part(MESH.box, '#e8352b', 0, 0.665, -0.04, 0.30, 0.05, 0.25, 0, 0, 0, {em:0.4});
+    part(MESH.box, '#15161f', -0.44, 0.43, -0.04, 0.15, 0.48, 0.24, 0, 0, 0.42);
+    part(MESH.box, '#15161f',  0.44, 0.43, -0.04, 0.15, 0.48, 0.24, 0, 0, -0.42);
+    for(var c=-1; c<=1; c+=2){
+      part(MESH.cyl10, '#1a1b25', c*0.52, 0.04, 0.02, 0.66, 0.22, 0.66, 0, 0, Math.PI/2);
+      part(MESH.cyl10, '#e8352b', c*0.635, 0.04, 0.02, 0.42, 0.06, 0.42, 0, 0, Math.PI/2, {em:0.35});
+      part(MESH.cyl10, '#252632', c*0.665, 0.04, 0.02, 0.24, 0.05, 0.24, 0, 0, Math.PI/2);
+      part(MESH.box, '#e8352b', c*0.692, 0.04, 0.02, 0.03, 0.05, 0.05, 0, 0, 0, {em:0.3});
+    }
+  mPop();
+
+  // хвосты-близнецы
+  drawMikuTail(-1, MIKU_TAIL_L.bends, MIKU_TAIL_L.lens, MIKU_TAIL_L.widths, tt);
+  drawMikuTail( 1, MIKU_TAIL_R.bends, MIKU_TAIL_R.lens, MIKU_TAIL_R.widths, tt);
+
+  mPop();
+}
+
+/* ============================================================
+   RENDER (WebGL 3D + 2D overlay)
    ============================================================ */
 function render(t){
   var sh = fx.shake;
   var ox = sh > 0.4 ? rnd(-sh, sh) : 0;
   var oy = sh > 0.4 ? rnd(-sh, sh) : 0;
 
-  ctx.save();
-  ctx.translate(ox, oy);
-
-  drawSky(t);
-  drawHills(t);
-  drawPipe(-54, 148, 104);
-  drawPipe(W - 50, 120, 104);
-  drawGround();
-  drawFeverOverlay(t);
-
-  drawBlocks(t);
-
-  // revealed flowers above blocks
-  for(var i=0;i<blocks.length;i++){
-    var b = blocks[i];
-    if(b.revealed && b.kind === 'fire'){
-      drawFlowerAt(b.x, BLOCK_TOP - 8 - b.bump*16 + blockGroove(b.i, t), 1 + b.pop*0.25, 22, t, false);
-    }
-    if(b.revealed && b.kind === 'rainbow'){
-      drawFlowerAt(b.x, BLOCK_TOP - 8 - b.bump*16 + blockGroove(b.i, t), 1 + b.pop*0.3, 0, t, true);
-    }
+  if(GL.ready){
+    glBegin(t, ox, oy);
+    drawScenery(t);
+    drawGround(t);
+    drawPipe3D(-3.48, 1.85, t);
+    drawPipe3D( 3.50, 1.52, t);
+    drawMiku(t);
+    drawButterflies(t);
+    for(var i=0;i<blocks.length;i++) drawBlock3D(blocks[i], t);
+    drawPetals3D(t);
+    drawHero3D(t);
+    drawCoins3D(t);
+    drawSparks3D(t);
+    gl.useProgram(GL.L.p);
+    gl.enableVertexAttribArray(0);
+    gl.enableVertexAttribArray(1);
+    GL.lastPos = null; GL.lastNor = null;
+    drawWeb3D(t);
+    glEnd();
   }
 
-  drawHero(t);
-  drawNotes();
-  drawParticles();
-  drawBanner();
-
+  // ---- 2D overlay ----
+  ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(ox, oy);
+  drawTexts2D();
+  drawNotes2D();
+  drawBanner2D();
   ctx.restore();
+  drawFeverArc2D(t);
+  drawFlash2D();
+  drawVignette2D();
 
-  drawFlash();
-  drawVignette();
+  if(!GL.ready){
+    ctx.save();
+    ctx.fillStyle = 'rgba(10,4,30,.85)';
+    ctx.fillRect(0, 0, W, H);
+    txt('WEBGL НЕДОСТУПЕН', 270, 460, 30, '#fff', 'rgba(0,0,0,.6)');
+    txt('Откройте игру в современном браузере', 270, 510, 18, '#9ff6ff', null);
+    ctx.restore();
+  }
 }
+
 
 /* ============================================================
    MAIN LOOP
@@ -2175,6 +2698,7 @@ window.addEventListener('resize', function(){
    BOOT
    ============================================================ */
 function boot(){
+  glInit();
   setUnit();
   fitCanvas();
   buildPips();
