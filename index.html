@@ -325,6 +325,7 @@ body::before{
     </div>
     <div class="footrow">
       <button id="autoBtn" class="mini">AUTO-PLAY</button>
+      <button id="danceBtn" class="mini">DANCE</button>
       <button id="sndBtn" class="mini on">SOUND ON</button>
     </div>
   </div>
@@ -529,7 +530,11 @@ var sfx = {
     for(var j=0;j<mel.length;j++) tone(523*Math.pow(2,mel[j]/12), 0.3, {type:'square', vol:0.09, delay:0.35+j*0.11});
     noiseBurst(0.9, 0.10, 3000);
   },
-  tick: function(){ tone(880, 0.045, {type:'square', vol:0.05}); }
+  tick: function(){ tone(880, 0.045, {type:'square', vol:0.05}); },
+  party: function(){
+    var sc = [0, 4, 7, 12, 7, 12, 16];
+    for(var i=0;i<sc.length;i++) tone(392*Math.pow(2,sc[i]/12), 0.17, {type:'square', vol:0.075, delay:i*0.085});
+  }
 };
 
 /* ============================================================
@@ -549,7 +554,9 @@ var feverMult = 0;
 var feverTimer = 0;
 var feverSpawn = 0;
 var runId = 0;
-var hero = { x:270, y:GROUND, sx:1, sy:1, rot:0, state:'idle', runPhase:0 };
+var danceMode = false;
+var noteTimer = 0;
+var hero = { x:270, y:GROUND, sx:1, sy:1, rot:0, state:'idle', runPhase:0, danceT:0, danceSeed:0 };
 var blocks = [];
 var disp = { bal:1000, mult:0 };
 
@@ -560,6 +567,7 @@ var coins = [];
 var sparks = [];
 var texts = [];
 var petals = [];
+var notes = [];
 var fx = { shake:0, flashA:0, flashColor:'#ffffff', fever:0, feverTarget:0, banner:null };
 
 function shake(amt){ fx.shake = Math.min(34, fx.shake + amt); }
@@ -669,6 +677,7 @@ var spinSub   = document.getElementById('spinSub');
 var cashBtn   = document.getElementById('cashBtn');
 var cashSub   = document.getElementById('cashSub');
 var autoBtn   = document.getElementById('autoBtn');
+var danceBtn  = document.getElementById('danceBtn');
 var sndBtn    = document.getElementById('sndBtn');
 var betsEl    = document.getElementById('bets');
 var balPanel  = document.getElementById('balPanel');
@@ -796,7 +805,9 @@ function newRound(){
   hero.rot = 0;
   hero.sx = 1;
   hero.sy = 1;
-  hero.state = 'idle';
+  hero.danceT = 0;
+  if(danceMode){ startDance(); }
+  else { hero.state = 'idle'; }
   updatePips();
   refreshHUD();
   cashBtn.classList.remove('show');
@@ -982,6 +993,7 @@ function finish(win){
   if(celebrate){
     balance += amount;
     sfx.cash();
+    startDance(); // победный мем-танец
     addText(hero.x, hero.y - 120, '+' + fmt(amount), '#ffe86a', 42, {vy:-90, life:1.4});
     flash('#7dffcf', 0.22);
     coinBurst(hero.x, hero.y - 100, 16);
@@ -1072,6 +1084,22 @@ function update(dt, t){
   if(hero.state === 'fever'){
     hero.y = GROUND - Math.abs(Math.sin(t*6.4)) * 210;
     hero.x = lerp(hero.x, 270, Math.min(1, dt*3));
+  }
+  if(hero.state === 'dance'){
+    hero.danceT += dt;
+    noteTimer -= dt;
+    if(noteTimer <= 0){
+      noteTimer = 0.13;
+      notes.push({
+        x: hero.x + rnd(-36, 36), y: hero.y - rnd(64, 108),
+        vx: rnd(-18, 18), vy: rnd(-82, -46),
+        life: rnd(0.7, 1.15), max: 1.15,
+        ch: pick(['♪','♫','♬','✦']), hue: rnd(0, 360),
+        ph: rnd(0, TAU), rot: rnd(-0.35, 0.35)
+      });
+    }
+  } else {
+    noteTimer = 0;
   }
 
   // fx decay
@@ -1168,6 +1196,15 @@ function update(dt, t){
     pe.x += Math.sin(t*pe.sway + pe.phase)*22*dt + pe.vx*dt;
     pe.rot += pe.vr*dt;
     if(pe.y > GROUND + 40) petals.splice(p,1);
+  }
+
+  // music notes (dance)
+  for(var ni=notes.length-1;ni>=0;ni--){
+    var nt = notes[ni];
+    nt.y += nt.vy*dt;
+    nt.x += Math.sin(t*4 + nt.ph)*26*dt + nt.vx*dt;
+    nt.life -= dt;
+    if(nt.life <= 0) notes.splice(ni,1);
   }
 
   updateHUDFrame(dt);
@@ -1391,7 +1428,7 @@ function drawBlocks(t){
 
 function drawBlock(b, t){
   var x = b.x - BS/2;
-  var y = BLOCK_TOP - b.bump*16;
+  var y = BLOCK_TOP - b.bump*16 + blockGroove(b.i, t);
   var scale = 1 + b.pop*0.16;
   ctx.save();
   ctx.translate(b.x, y + BS/2);
@@ -1632,12 +1669,94 @@ function drawFlowerAt(x, y, scale, hue, t, rainbow){
 }
 
 /* ============================================================
+   MEME DANCE (идея из вирусного ролика: быстрые meme-движения)
+   ============================================================ */
+var DEG = Math.PI / 180;
+var DANCE_STEP = 0.9;          // длительность одного движения (4 бита музыки)
+var DANCE_MOVES = 6;
+
+function startDance(){
+  hero.state = 'dance';
+  hero.danceT = 0;
+  hero.danceSeed = rndInt(0, DANCE_MOVES - 1) * DANCE_STEP;
+  hero.rot = 0;
+}
+
+function dancePose(time){
+  var u = time / DANCE_STEP;
+  var idx = Math.floor(u) % DANCE_MOVES;
+  if(idx < 0) idx += DANCE_MOVES;
+  var ph = u - Math.floor(u);
+  var w = ph * Math.PI * 2;
+  var s = Math.sin(w), s2 = Math.sin(w*2), s4 = Math.sin(w*4);
+  var P = { armL:12, armR:12, legL:0, legR:0, liftL:0, liftR:0, y:0, hip:0, tilt:0, spin:0, idx:idx };
+  switch(idx){
+    case 0: // FLOSS — руки и бёдра в противофазе
+      P.armL = 22 + s*78;
+      P.armR = 22 - s*78;
+      P.hip = -s*9;
+      P.tilt = s*0.10;
+      P.legL = 10 + s*10;
+      P.legR = 10 - s*10;
+      P.y = -Math.abs(s2)*3;
+      break;
+    case 1: // RUNNING MAN — зажигательный бег на месте
+      P.liftL = Math.max(0, s2)*16;
+      P.liftR = Math.max(0, -s2)*16;
+      P.legL = 8 + Math.max(0, s2)*16;
+      P.legR = 8 + Math.max(0, -s2)*16;
+      P.armL = 55 + s2*55;
+      P.armR = 55 - s2*55;
+      P.y = -Math.abs(s2)*6;
+      P.tilt = s2*0.05;
+      break;
+    case 2: // DISCO POINT — резкие точки вверх-вправо / вверх-влево
+      if(s2 >= 0){ P.armR = 162; P.armL = 34; P.tilt = 0.09; P.hip = 6; }
+      else { P.armL = 162; P.armR = 34; P.tilt = -0.09; P.hip = -6; }
+      P.y = -Math.abs(s4)*7;
+      P.liftL = Math.max(0, -s2)*5;
+      P.liftR = Math.max(0, s2)*5;
+      break;
+    case 3: // SPIN — оборот вокруг своей оси (2D-флип)
+      P.turn = Math.cos(w);
+      P.armL = 80; P.armR = 80;
+      P.y = -Math.abs(s2)*9;
+      P.legL = 10; P.legR = 10;
+      break;
+    case 4: // RAISE THE ROOF — качаем руками над головой
+      var up = Math.abs(s2);
+      P.armL = 55 + up*125;
+      P.armR = 55 + up*125;
+      P.y = -up*10;
+      P.liftL = up*7; P.liftR = up*7;
+      P.tilt = s*0.05;
+      break;
+    case 5: // HIP SWAY + WAVE — волна руками и бёдрами
+      P.armL = 92 + s*52;
+      P.armR = 92 - s*52;
+      P.hip = s*10;
+      P.tilt = s*0.13;
+      P.legL = 10 + s*10;
+      P.legR = 10 - s*10;
+      P.y = -Math.abs(Math.cos(w))*5;
+      break;
+  }
+  return P;
+}
+
+function blockGroove(i, t){
+  return (hero.state === 'dance' && hero.y >= GROUND - 2) ? Math.sin(t*14 + i*0.9)*3.5 : 0;
+}
+
+/* ============================================================
    HERO
    ============================================================ */
 function drawHero(t){
   var running = hero.state === 'run';
   var inAir = hero.y < GROUND - 2;
-  var bob = running ? -Math.abs(Math.sin(hero.runPhase))*3 : (inAir ? 0 : Math.sin(t*3)*1.6);
+  var dancing = hero.state === 'dance';
+  var pose = dancing ? dancePose(hero.danceT + hero.danceSeed) : null;
+  var bob = running ? -Math.abs(Math.sin(hero.runPhase))*3 : ((inAir || dancing) ? 0 : Math.sin(t*3)*1.6);
 
   // shadow
   var hFrac = clamp((GROUND - hero.y) / JUMP_H, 0, 1);
@@ -1650,25 +1769,30 @@ function drawHero(t){
   ctx.restore();
 
   ctx.save();
-  ctx.translate(hero.x, hero.y + bob);
+  ctx.translate(hero.x + (pose ? pose.hip : 0), hero.y + bob + (pose ? pose.y : 0));
   ctx.rotate(hero.rot);
-  ctx.scale(hero.sx, hero.sy);
+  ctx.scale(hero.sx * (pose && pose.turn !== undefined ? pose.turn : 1), hero.sy);
+  if(pose && pose.tilt) ctx.rotate(pose.tilt);
 
   function px(x,y,w,h,c){ ctx.fillStyle = c; ctx.fillRect(x,y,w,h); }
 
   var swing = running ? Math.sin(hero.runPhase) : 0;
   var liftL = running ? Math.max(0, swing)*9 : 0;
   var liftR = running ? Math.max(0, -swing)*9 : 0;
+  if(pose){ liftL = pose.liftL; liftR = pose.liftR; }
 
-  // legs (overalls)
-  px(-15, -32, 13, 22 - liftL, '#2b57c9');
-  px(2,  -32, 13, 22 - liftR, '#2b57c9');
-
-  // shoes
-  px(-19, -11 - liftL, 17, 11, '#5a2c12');
-  px(2,   -11 - liftR, 17, 11, '#5a2c12');
-  px(-19, -13 - liftL, 17, 3, '#7a3d1a');
-  px(2,   -13 - liftR, 17, 3, '#7a3d1a');
+  // legs (overalls + shoes)
+  function drawLeg(side, rot, lift){
+    ctx.save();
+    ctx.translate(side*9, -30 - lift);
+    ctx.rotate(rot);
+    px(-6.5, 0, 13, 20, '#2b57c9');
+    px(-8.5, 19, 17, 11, '#5a2c12');
+    px(-8.5, 19, 17, 3, '#7a3d1a');
+    ctx.restore();
+  }
+  drawLeg(-1, pose ? pose.legL*DEG : 0, liftL);
+  drawLeg( 1, pose ? -pose.legR*DEG : 0, liftR);
 
   // torso / overalls
   px(-19, -54, 38, 24, '#2b57c9');
@@ -1679,10 +1803,16 @@ function drawHero(t){
   px(13,  -56, 8, 16, '#e8352b');
 
   // arms
-  px(-25, -52, 8, 15, '#e8352b');
-  px(17,  -52, 8, 15, '#e8352b');
-  px(-26, -38, 9, 9, '#ffcda0');
-  px(18,  -38, 9, 9, '#ffcda0');
+  function drawArm(side, deg){
+    ctx.save();
+    ctx.translate(side*20, -51);
+    ctx.rotate(-side * deg * DEG);
+    px(-4.5, 0, 9, 15, '#e8352b');
+    px(-4.5, 15, 9, 9, '#ffcda0');
+    ctx.restore();
+  }
+  drawArm(-1, pose ? pose.armL : 12);
+  drawArm( 1, pose ? pose.armR : 12);
 
   // overall straps
   px(-11, -56, 6, 10, '#2b57c9');
@@ -1725,6 +1855,26 @@ function drawHero(t){
   ctx.fillText('F', -2, -80);
 
   ctx.restore();
+}
+
+function drawNotes(){
+  for(var i=0;i<notes.length;i++){
+    var nt = notes[i];
+    var a = clamp(nt.life / (nt.max*0.6), 0, 1);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(nt.x, nt.y);
+    ctx.rotate(nt.rot);
+    ctx.font = '900 26px "Trebuchet MS",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(40,0,60,.75)';
+    ctx.strokeText(nt.ch, 0, 0);
+    ctx.fillStyle = 'hsl(' + nt.hue + ',100%,72%)';
+    ctx.fillText(nt.ch, 0, 0);
+    ctx.restore();
+  }
 }
 
 /* ============================================================
@@ -1900,14 +2050,15 @@ function render(t){
   for(var i=0;i<blocks.length;i++){
     var b = blocks[i];
     if(b.revealed && b.kind === 'fire'){
-      drawFlowerAt(b.x, BLOCK_TOP - 8 - b.bump*16, 1 + b.pop*0.25, 22, t, false);
+      drawFlowerAt(b.x, BLOCK_TOP - 8 - b.bump*16 + blockGroove(b.i, t), 1 + b.pop*0.25, 22, t, false);
     }
     if(b.revealed && b.kind === 'rainbow'){
-      drawFlowerAt(b.x, BLOCK_TOP - 8 - b.bump*16, 1 + b.pop*0.3, 0, t, true);
+      drawFlowerAt(b.x, BLOCK_TOP - 8 - b.bump*16 + blockGroove(b.i, t), 1 + b.pop*0.3, 0, t, true);
     }
   }
 
   drawHero(t);
+  drawNotes();
   drawParticles();
   drawBanner();
 
@@ -1967,6 +2118,21 @@ autoBtn.addEventListener('click', function(){
   autoBtn.textContent = autoPlay ? 'AUTO-PLAY ON' : 'AUTO-PLAY';
   toast(autoPlay ? 'AUTO-PLAY ВКЛЮЧЁН' : 'AUTO-PLAY ВЫКЛЮЧЕН');
   if(autoPlay && !busy) setTimeout(function(){ if(!busy && autoPlay) startSpin(); }, 350);
+});
+
+danceBtn.addEventListener('click', function(){
+  initAudio();
+  danceMode = !danceMode;
+  danceBtn.classList.toggle('on', danceMode);
+  danceBtn.textContent = danceMode ? 'DANCE ON' : 'DANCE';
+  if(danceMode){
+    if(!busy && (hero.state === 'idle' || hero.state === 'dance') && hero.y >= GROUND - 2) startDance();
+    sfx.party();
+    toast('DANCE MODE — ТАНЦУЕМ!');
+  } else {
+    if(hero.state === 'dance' && !busy) hero.state = 'idle';
+    toast('DANCE MODE ВЫКЛЮЧЕН');
+  }
 });
 
 sndBtn.addEventListener('click', function(){
